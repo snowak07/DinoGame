@@ -90,3 +90,49 @@ DINOGAME_API FString DinoAwarenessName(EDinoAwareness Awareness);
  * "hunt" resolves to Hunting. Returns false when nothing matches.
  */
 DINOGAME_API bool DinoAwarenessFromString(const FString& Text, EDinoAwareness& OutAwareness);
+
+/**
+ * Every sound a creature makes, by what it means rather than by species: a raptor's Alert is a
+ * shriek, a T-Rex's a roar, and each species fills its own slots (UDinoCreatureSoundComponent).
+ * When each plays is DinoCreatureSoundRules.
+ *
+ * Sent as a uint8 by RPC, so new values go at the END.
+ */
+UENUM(BlueprintType)
+enum class EDinoCreatureSound : uint8
+{
+	None		UMETA(DisplayName = "None"),
+
+	/** Now and then while Unaware. Tells players where it is before it knows where they are. */
+	IdleCall	UMETA(DisplayName = "Idle Call"),
+
+	/** Heard or felt something and is going to look: calm to Searching. */
+	Curious		UMETA(DisplayName = "Curious"),
+
+	/** Spotted someone: calm or searching to Hunting. The roar. */
+	Alert		UMETA(DisplayName = "Alert"),
+
+	/** Lost sight of who it was hunting: Hunting to Searching. */
+	LostTarget	UMETA(DisplayName = "Lost Target"),
+
+	/** Checking a bush for someone hiding in it. */
+	Sniff		UMETA(DisplayName = "Sniff"),
+
+	/** Telegraphing an attack - for a raptor, the cue to dodge before the pounce. */
+	Windup		UMETA(DisplayName = "Windup"),
+
+	/** The raptor's leap. */
+	Pounce		UMETA(DisplayName = "Pounce"),
+
+	/** Got someone: pinned under a raptor, or in a T-Rex's jaws. */
+	Catch		UMETA(DisplayName = "Catch"),
+
+	/** Hit by anything, whether or not the hit does anything to this species. */
+	Hurt		UMETA(DisplayName = "Hurt"),
+
+	/** Killed, for a species that can be. */
+	Death		UMETA(DisplayName = "Death"),
+
+	/** One footfall. Played on each machine from the creature's own movement, not sent. */
+	Footstep	UMETA(DisplayName = "Footstep")
+};

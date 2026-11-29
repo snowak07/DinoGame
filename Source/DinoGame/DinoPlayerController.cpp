@@ -30,6 +30,8 @@
 #include "AI/DinoAIControllerBase.h"
 #include "AI/DinoAttackComponent.h"
 #include "AI/DinoCreature.h"
+#include "AI/DinoCreatureSoundComponent.h"
+#include "Sound/SoundBase.h"
 #include "EngineUtils.h"
 #include "GameFramework/DamageType.h"
 #include "Kismet/GameplayStatics.h"
@@ -974,6 +976,47 @@ void ADinoPlayerController::DinoRevive()
 	}
 
 	GameMode->RevivePlayer(this, this);
+}
+
+void ADinoPlayerController::DinoCreatureSound(const FString& Sound)
+{
+	// Creature sounds are sent from the server, as in play, so the test hears what play would.
+	if (!HasAuthority())
+	{
+		DinoScreenError(TEXT("DinoCreatureSound only works on the host - creature sounds are sent from there."));
+		return;
+	}
+
+	const AActor* Me = GetViewTarget();
+	ADinoCreature* Nearest = nullptr;
+	float NearestDistance = TNumericLimits<float>::Max();
+	for (TActorIterator<ADinoCreature> It(GetWorld()); Me && It; ++It)
+	{
+		const float Distance = FVector::Dist(Me->GetActorLocation(), It->GetActorLocation());
+		if (!It->IsDead() && It->GetSounds() && Distance < NearestDistance)
+		{
+			NearestDistance = Distance;
+			Nearest = *It;
+		}
+	}
+	if (!Nearest)
+	{
+		DinoScreenError(TEXT("No living creatures in the level."));
+		return;
+	}
+
+	UDinoCreatureSoundComponent* Sounds = Nearest->GetSounds();
+	EDinoCreatureSound Wanted = EDinoCreatureSound::None;
+	if (!UDinoCreatureSoundComponent::SoundFromString(Sound, Wanted))
+	{
+		DinoScreenError(FString::Printf(TEXT("Unknown sound \"%s\". %s has %s."), *Sound, *Nearest->GetName(), *Sounds->DescribeSlots()));
+		return;
+	}
+
+	Sounds->PlayEverywhere(Wanted, TEXT("DinoCreatureSound"));
+	DinoScreenLog(FString::Printf(TEXT("%s, %.0f m away: %s %s."), *Nearest->GetName(), NearestDistance / 100.0f,
+		*UEnum::GetDisplayValueAsText(Wanted).ToString(),
+		Sounds->GetSound(Wanted) ? *FString::Printf(TEXT("(%s)"), *Sounds->GetSound(Wanted)->GetName()) : TEXT("- slot empty, silent")));
 }
 
 void ADinoPlayerController::DinoHitDino(float Damage)

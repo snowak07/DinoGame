@@ -106,6 +106,16 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Dino|AI")
 	bool HasLiveContact() const { return bHasLiveContact; }
 
+	/**
+	 * Whether the hunt it last started was on the player it was already hunting, never out of its
+	 * sight in between - shot, it went to look where the flare came from and turned straight back.
+	 * Not a new sighting, so no Alert. For UDinoCreatureSoundComponent.
+	 */
+	bool DidHuntResumeInSight() const { return bHuntResumedInSight; }
+
+	/** Whether the player it was last hunting is still in its sight, so leaving the hunt is not "lost them". */
+	bool HasHuntedInSight() const { return HuntedTarget.IsValid() && !bLostSightOfHunted; }
+
 	UFUNCTION(BlueprintPure, Category = "Dino|AI")
 	EDinoAwareness GetAwareness() const;
 
@@ -545,6 +555,21 @@ protected:
 	/** True while the target is perceived right now, as opposed to merely remembered. */
 	UPROPERTY(BlueprintReadOnly, Category = "Dino|AI")
 	bool bHasLiveContact = false;
+
+	/**
+	 * The player it was last hunting, kept through an interruption (a flare, an attack, a forced
+	 * investigation) until it forgets them. bHasLiveContact cannot answer "did it ever lose sight
+	 * of them": investigating clears it even with the player in plain view.
+	 */
+	TWeakObjectPtr<AActor> HuntedTarget;
+
+	/** Set by any loss of sight of HuntedTarget, whatever the creature was doing at the time. */
+	bool bLostSightOfHunted = true;
+
+	/** See DidHuntResumeInSight. Decided as each hunt starts. */
+	bool bHuntResumedInSight = false;
+
+	void ForgetHunted();
 
 	/** Target's normalised heading when contact was lost. Zero if it was stationary. */
 	UPROPERTY(BlueprintReadOnly, Category = "Dino|AI")

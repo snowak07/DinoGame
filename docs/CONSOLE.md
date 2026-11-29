@@ -28,6 +28,7 @@ counts as the host. With several PIE players, use the server's window.
 | `DinoSetState <state>` | yes | Force every creature into a state and lock it there |
 | `DinoSetState auto` | yes | Release the lock; perception takes over again |
 | `DinoHitDino [damage]` | yes | Hit the nearest living creature. Damage defaults to 25 |
+| `DinoCreatureSound <sound>` | yes | The nearest creature makes one of its sounds, heard on every machine: `idle`, `curious`, `alert`, `lost`, `sniff`, `windup`, `pounce`, `catch`, `hurt`, `death`, `footstep`. Partial names work. An unknown name lists which of its slots are filled |
 | `DinoDown` | yes | Put yourself down, as a raptor's bite would. Needs a second player still standing: alone, nobody is left to revive you, so you bleed out at once and the round ends |
 | `DinoRevive` | yes | Stand yourself back up from down, as a teammate's revive would |
 | `DinoVisionTest [on\|off]` | yes | Freeze every creature and show, moment to moment, whether it can see you. No argument toggles |

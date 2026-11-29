@@ -358,6 +358,29 @@ Visibility blocked, Pawn, Camera and Projectile ignored. They must not affect na
 - **The engine cannot be trusted with a trace that starts inside the same bush.** Being in the
   same bush is decided explicitly instead.
 
+### Creature sounds
+
+`UDinoCreatureSoundComponent` ("Sounds" on every `ADinoCreature`) holds one slot per sound, filled
+in each species' Blueprint; an empty slot is silent and logged. When each plays is
+`DinoCreatureSoundRules` (unit tested). Without an attenuation asset, one is built from the
+component's range settings the way player voices' is, so they carry and muffle alike.
+
+- **Calls and attack sounds are sent, not derived.** The server decides and sends one reliable
+  multicast (`PlayEverywhere`). Worked out on each machine from replicated awareness, a creature
+  coming into a client's range mid-hunt replicates as "just started hunting" and roars at them.
+- **Footsteps are not sent.** Each machine counts distance from the creature's replicated velocity
+  (`StepsTaken`), one step per `StrideLength`. Velocity, not position change, so a teleport is not
+  a hundred steps. The creatures have no walk animations, so no anim notifies.
+- **Alert is only for first spotting someone**: going back to the chase after an attack is silent.
+  So is going back to a player who never left its sight: shot, a creature goes to look where the
+  flare came from (Searching) and turns straight back (Hunting), which once roared every time.
+  Lost Target likewise needs them actually out of sight. The AI tracks it (`HuntedTarget`,
+  `bLostSightOfHunted`, set by any sight loss before perception's other filters), because
+  `bHasLiveContact` cannot say: investigating clears it even with the player in plain view.
+- **Hurt comes from the damage, not the stagger**, so a T-Rex (never staggered) still reacts.
+- Multi-client PIE runs every world in one process, so each sound is heard once per client there.
+  The new sound itself is tested with `DinoCreatureSound`, packaged or PIE.
+
 ---
 
 ## Voice chat

@@ -6,6 +6,7 @@
 
 #include "AI/DinoAttackComponent.h"
 #include "AI/DinoCreature.h"
+#include "AI/DinoCreatureSoundComponent.h"
 #include "AI/DinoIdleComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "DinoCharacter.h"
@@ -239,12 +240,20 @@ void ADinoAIControllerBase::HandlePerceptionUpdated(AActor* Actor, FAIStimulus S
 		return;
 	}
 
+	const bool bBySight = Stimulus.Type == UAISense::GetSenseID<UAISense_Sight>();
+
+	// Before any of the filters below, which drop a loss that arrives mid-attack or while it is
+	// investigating someone else: any break in sight of who it was hunting counts.
+	if (bBySight && !Stimulus.WasSuccessfullySensed() && Actor && Actor == HuntedTarget.Get() && !bLostSightOfHunted)
+	{
+		bLostSightOfHunted = true;
+		UE_LOG(LogDinoGame, Log, TEXT("%s: %s, whom it was hunting, is out of its sight."), *GetName(), *Actor->GetName());
+	}
+
 	if (!IsValidTarget(Actor))
 	{
 		return;
 	}
-
-	const bool bBySight = Stimulus.Type == UAISense::GetSenseID<UAISense_Sight>();
 
 	if (Stimulus.WasSuccessfullySensed())
 	{
@@ -380,6 +389,21 @@ void ADinoAIControllerBase::AcquireTarget(AActor* Actor, const FVector& SensedLo
 		Investigate(LastKnownLocation, Actor, TEXT("a non-sight acquisition"));
 		return;
 	}
+
+	// Decided before the awareness change, which is what the creature's sounds react to.
+	bHuntResumedInSight = Actor == HuntedTarget.Get() && !bLostSightOfHunted;
+	if (Actor != HuntedTarget.Get() || bLostSightOfHunted)
+	{
+		UE_LOG(LogDinoGame, Log, TEXT("%s now hunting %s (%s)."), *GetName(), *Actor->GetName(),
+			Actor == HuntedTarget.Get() ? TEXT("found again after losing sight") : TEXT("a new sighting"));
+	}
+	else if (GetAwareness() != EDinoAwareness::Hunting)
+	{
+		UE_LOG(LogDinoGame, Log, TEXT("%s back on %s, never out of its sight: the same hunt."), *GetName(), *Actor->GetName());
+	}
+	HuntedTarget = Actor;
+	bLostSightOfHunted = false;
+
 	SetAwareness(EDinoAwareness::Hunting);
 
 	if (bIsNewEncounter)
@@ -417,6 +441,13 @@ void ADinoAIControllerBase::BeginSearching()
 		MemoryTimer, this, &ADinoAIControllerBase::ForgetTarget, MemoryDuration, false);
 }
 
+void ADinoAIControllerBase::ForgetHunted()
+{
+	HuntedTarget.Reset();
+	bLostSightOfHunted = true;
+	bHuntResumedInSight = false;
+}
+
 void ADinoAIControllerBase::ForgetTarget()
 {
 	if (bHasLiveContact)
@@ -428,6 +459,7 @@ void ADinoAIControllerBase::ForgetTarget()
 
 	ClearFocus(EAIFocusPriority::Gameplay);
 	CurrentTarget = nullptr;
+	ForgetHunted();
 	ResetBushChecks();
 	SetAwareness(EDinoAwareness::Unaware);
 	BP_OnTargetForgotten();
@@ -1104,7 +1136,13 @@ bool ADinoAIControllerBase::BeginBushCheckIfArrived()
 	UE_LOG(LogDinoGame, Log, TEXT("%s checking %s for %.1f s (inside now: %s)."), *GetName(), *Bush->GetName(),
 		DinoStealth::BushCheckSeconds(), Inside.IsEmpty() ? TEXT("nobody") : *FString::Join(Inside, TEXT(", ")));
 
-	// TODO(sound): the sniff sound plays here once creature sound slots exist.
+	if (const ADinoCreature* Creature = GetPawn<ADinoCreature>())
+	{
+		if (UDinoCreatureSoundComponent* Sounds = Creature->GetSounds())
+		{
+			Sounds->PlayEverywhere(EDinoCreatureSound::Sniff, *FString::Printf(TEXT("checking %s"), *Bush->GetName()));
+		}
+	}
 	return true;
 }
 
@@ -1317,6 +1355,7 @@ void ADinoAIControllerBase::HandleAttackFinished(EDinoAttackOutcome Outcome)
 void ADinoAIControllerBase::DropCurrentTarget(const TCHAR* Reason)
 {
 	UE_LOG(LogDinoGame, Log, TEXT("%s dropping %s: %s."), *GetName(), *GetNameSafe(CurrentTarget), Reason);
+	ForgetHunted();
 
 	GetWorldTimerManager().ClearTimer(MemoryTimer);
 	GetWorldTimerManager().ClearTimer(LostSightTimer);

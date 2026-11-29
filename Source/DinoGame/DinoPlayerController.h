@@ -186,6 +186,14 @@ public:
 	void DinoHitDino(float Damage = 25.0f);
 
 	/**
+	 * Host: the nearest creature makes one of its sounds, on every machine, e.g.
+	 * "DinoCreatureSound alert". Partial names work. For hearing a new sound in game without
+	 * provoking the creature; an unknown name lists its slots and which are filled.
+	 */
+	UFUNCTION(Exec)
+	void DinoCreatureSound(const FString& Sound);
+
+	/**
 	 * Host: puts you down, as a raptor's bite would - through the same damage path - so going
 	 * down, bleeding out and the screens can be tested solo.
 	 */

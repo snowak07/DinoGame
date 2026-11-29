@@ -6,6 +6,7 @@
 #include "DinoCreature.generated.h"
 
 class UDinoAttackComponent;
+class UDinoCreatureSoundComponent;
 class UNavigationInvokerComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FDinoAwarenessChanged, EDinoAwareness, NewAwareness, EDinoAwareness, OldAwareness);
@@ -115,6 +116,10 @@ public:
 
 	// --- Combat -------------------------------------------------------------------------------
 
+	/** Every sound it makes. Each species fills the slots in its Blueprint. */
+	UFUNCTION(BlueprintPure, Category = "Dino|Sound")
+	UDinoCreatureSoundComponent* GetSounds() const { return Sounds; }
+
 	/** This species' attack, or null for a creature that never attacks. */
 	UFUNCTION(BlueprintPure, Category = "Dino|Attack")
 	UDinoAttackComponent* GetAttackComponent() const;
@@ -190,6 +195,10 @@ protected:
 	 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dino|AI")
 	TObjectPtr<UNavigationInvokerComponent> NavigationInvoker;
+
+	/** Its calls, attack sounds and footsteps. Fill the slots in each species' Blueprint. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dino|Sound")
+	TObjectPtr<UDinoCreatureSoundComponent> Sounds;
 
 	UPROPERTY(ReplicatedUsing = OnRep_Awareness, BlueprintReadOnly, Category = "Dino|AI")
 	EDinoAwareness Awareness = EDinoAwareness::Unaware;

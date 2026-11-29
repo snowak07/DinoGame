@@ -2,6 +2,7 @@
 
 #include "AI/DinoAIControllerBase.h"
 #include "AI/DinoAttackComponent.h"
+#include "AI/DinoCreatureSoundComponent.h"
 #include "AI/DinoIdleComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -33,6 +34,8 @@ ADinoCreature::ADinoCreature()
 	// Only the server runs AI, so only the server needs navmesh generated around creatures.
 	// Generating it on clients too would cost every player CPU for data nothing reads.
 	NavigationInvoker->SetAutoActivate(false);
+
+	Sounds = CreateDefaultSubobject<UDinoCreatureSoundComponent>(TEXT("Sounds"));
 
 	// ACharacter defaults these to following the controller's control rotation, which an AI
 	// controller never aims at where it is walking. The creature then slides around facing
