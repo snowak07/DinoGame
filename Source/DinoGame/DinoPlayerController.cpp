@@ -18,6 +18,7 @@
 #include "TimerManager.h"
 #include "UI/DinoSessionMenu.h"
 #include "UI/DinoDownedOverlay.h"
+#include "UI/DinoNameplates.h"
 #include "UI/DinoSpectatorOverlay.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -501,6 +502,19 @@ void ADinoPlayerController::PollSessionUI()
 	if (DownedOverlay && !DownedOverlay->IsInViewport() && CurrentState == MatchState::InProgress)
 	{
 		DownedOverlay->AddToViewport(1);
+	}
+
+	// Nameplates: under everything else, and only in a round - the lobby and round-over screens
+	// are the session menu. Re-added after a seamless restart for the same reason.
+	if (!Nameplates)
+	{
+		Nameplates = CreateWidget<UDinoNameplates>(this, UDinoNameplates::StaticClass());
+	}
+	if (Nameplates && !Nameplates->IsInViewport() && CurrentState == MatchState::InProgress)
+	{
+		Nameplates->AddToViewport(-1);
+		const IConsoleVariable* Range = IConsoleManager::Get().FindConsoleVariable(TEXT("dino.Nameplate.Range"));
+		UE_LOG(LogDinoGame, Log, TEXT("Nameplates on for this round (range %s cm)."), Range ? *Range->GetString() : TEXT("?"));
 	}
 }
 

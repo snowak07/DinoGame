@@ -17,23 +17,29 @@ bool FDinoCreatureSoundAwarenessTest::RunTest(const FString& Parameters)
 	using A = EDinoAwareness;
 	using S = EDinoCreatureSound;
 
-	TestTrue(TEXT("calm, then spots someone: alert"), ForAwarenessChange(A::Unaware, A::Hunting, false) == S::Alert);
-	TestTrue(TEXT("searching, then spots them: alert"), ForAwarenessChange(A::Searching, A::Hunting, false) == S::Alert);
-	TestTrue(TEXT("back to the chase after an attack: no second roar"), ForAwarenessChange(A::Attacking, A::Hunting, false) == S::None);
-	TestTrue(TEXT("Alerted then Hunting: one alert, not two"), ForAwarenessChange(A::Alerted, A::Hunting, false) == S::None);
+	TestTrue(TEXT("calm, then spots someone: alert"), ForAwarenessChange(A::Unaware, A::Hunting, false, false) == S::Alert);
+	TestTrue(TEXT("searching, then spots them: alert"), ForAwarenessChange(A::Searching, A::Hunting, false, false) == S::Alert);
+	TestTrue(TEXT("back to the chase after an attack: no second roar"), ForAwarenessChange(A::Attacking, A::Hunting, false, false) == S::None);
+	TestTrue(TEXT("Alerted then Hunting: one alert, not two"), ForAwarenessChange(A::Alerted, A::Hunting, false, false) == S::None);
 
-	TestTrue(TEXT("loses sight while hunting: lost target"), ForAwarenessChange(A::Hunting, A::Searching, false) == S::LostTarget);
-	TestTrue(TEXT("hears something while calm: curious"), ForAwarenessChange(A::Unaware, A::Searching, false) == S::Curious);
-	TestTrue(TEXT("searching after an attack: silent"), ForAwarenessChange(A::Attacking, A::Searching, false) == S::None);
-	TestTrue(TEXT("gives up and goes back to idling: silent"), ForAwarenessChange(A::Searching, A::Unaware, false) == S::None);
+	TestTrue(TEXT("loses sight while hunting: lost target"), ForAwarenessChange(A::Hunting, A::Searching, false, false) == S::LostTarget);
+	TestTrue(TEXT("hears something while calm: curious"), ForAwarenessChange(A::Unaware, A::Searching, false, false) == S::Curious);
+	TestTrue(TEXT("searching after an attack: silent"), ForAwarenessChange(A::Attacking, A::Searching, false, false) == S::None);
+	TestTrue(TEXT("gives up and goes back to idling: silent"), ForAwarenessChange(A::Searching, A::Unaware, false, false) == S::None);
 
 	// The bug: shot, a raptor went to look where the flare came from (Searching) and turned
 	// straight back to the player still in front of it (Hunting) - and roared as if it had just
 	// found them.
-	TestTrue(TEXT("shot, looks round, back on the player it never lost: no roar"), ForAwarenessChange(A::Searching, A::Hunting, true) == S::None);
-	TestTrue(TEXT("...but found again after they got out of sight: roar"), ForAwarenessChange(A::Searching, A::Hunting, false) == S::Alert);
-	TestTrue(TEXT("a T-Rex shot mid-hunt goes to look, the player still in view: not \"lost them\""), ForAwarenessChange(A::Hunting, A::Searching, true) == S::None);
-	TestTrue(TEXT("hearing something while calm is curious whatever the hunt flag says"), ForAwarenessChange(A::Unaware, A::Searching, true) == S::Curious);
+	TestTrue(TEXT("shot, looks round, back on the player it never lost: no roar"), ForAwarenessChange(A::Searching, A::Hunting, true, false) == S::None);
+	TestTrue(TEXT("...but found again after they got out of sight: roar"), ForAwarenessChange(A::Searching, A::Hunting, false, false) == S::Alert);
+	TestTrue(TEXT("a T-Rex shot mid-hunt goes to look, the player still in view: not \"lost them\""), ForAwarenessChange(A::Hunting, A::Searching, true, false) == S::None);
+	TestTrue(TEXT("hearing something while calm is curious whatever the hunt flag says"), ForAwarenessChange(A::Unaware, A::Searching, true, false) == S::Curious);
+
+	// One alarm per encounter: line of sight breaks and returns all through a chase.
+	TestTrue(TEXT("lost them, found them again, already roared this encounter: silent"), ForAwarenessChange(A::Searching, A::Hunting, false, true) == S::None);
+	TestTrue(TEXT("...from calm too, if somehow never reset: silent"), ForAwarenessChange(A::Unaware, A::Hunting, false, true) == S::None);
+	TestTrue(TEXT("losing them still says so after the one alarm"), ForAwarenessChange(A::Hunting, A::Searching, false, true) == S::LostTarget);
+	TestTrue(TEXT("hearing something is still curious after the alarm"), ForAwarenessChange(A::Unaware, A::Searching, false, true) == S::Curious);
 
 	TestTrue(TEXT("idle calls while calm"), MakesIdleCalls(A::Unaware));
 	TestFalse(TEXT("no idle calls while searching"), MakesIdleCalls(A::Searching));

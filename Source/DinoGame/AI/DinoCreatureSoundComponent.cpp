@@ -204,16 +204,26 @@ void UDinoCreatureSoundComponent::HandleAwarenessChanged(EDinoAwareness NewAware
 
 	const FString Why = FString::Printf(TEXT("%s -> %s"), *UEnum::GetDisplayValueAsText(OldAwareness).ToString(),
 		*UEnum::GetDisplayValueAsText(NewAwareness).ToString());
-	const EDinoCreatureSound Sound = DinoCreatureSoundRules::ForAwarenessChange(OldAwareness, NewAwareness, bNeverLostThem);
+	const EDinoCreatureSound Sound = DinoCreatureSoundRules::ForAwarenessChange(OldAwareness, NewAwareness, bNeverLostThem, bAlertedSinceCalm);
 	if (Sound != EDinoCreatureSound::None)
 	{
 		PlayEverywhere(Sound, *Why);
 	}
-	else if (const EDinoCreatureSound Held = DinoCreatureSoundRules::ForAwarenessChange(OldAwareness, NewAwareness, false);
+	else if (const EDinoCreatureSound Held = DinoCreatureSoundRules::ForAwarenessChange(OldAwareness, NewAwareness, false, false);
 		Held != EDinoCreatureSound::None)
 	{
-		UE_LOG(LogDinoGame, Log, TEXT("%s holds its %s sound (%s): its player never left its sight."), *GetNameSafe(GetOwner()),
-			*SoundName(Held), *Why);
+		UE_LOG(LogDinoGame, Log, TEXT("%s holds its %s sound (%s): %s."), *GetNameSafe(GetOwner()), *SoundName(Held), *Why,
+			bNeverLostThem ? TEXT("its player never left its sight") : TEXT("it already raised the alarm and has not calmed down since"));
+	}
+
+	if (Sound == EDinoCreatureSound::Alert)
+	{
+		bAlertedSinceCalm = true;
+	}
+	else if (NewAwareness == EDinoAwareness::Unaware && bAlertedSinceCalm)
+	{
+		bAlertedSinceCalm = false;
+		UE_LOG(LogDinoGame, Log, TEXT("%s has calmed down (%s): its next sighting raises the alarm again."), *GetNameSafe(GetOwner()), *Why);
 	}
 
 	if (DinoCreatureSoundRules::MakesIdleCalls(NewAwareness))

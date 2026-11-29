@@ -1,0 +1,76 @@
+# Test queue
+
+Changes that are built but not yet proven, because proving them needs something a quick solo
+test does not have: two machines, a second player, or a particular situation. **Work through
+this list at the start of the next session that has what an item needs.**
+
+- **Add an item** in the same change as the code, whenever something can only be proven that
+  way (see "PIE and packaged builds must behave the same" in `CLAUDE.md`). Say what to do, and
+  what to look for, in the game and in the logs.
+- **Remove it** once it has been seen working, and put the build version (shown on screen) in
+  the commit message. If it fails instead, it becomes a bug in Notion and leaves this list.
+- `python Tools/check_logs.py` lists **coverage gaps** on its own: risky paths a session never
+  exercised. Those are the same kind of item, and are not repeated here.
+
+---
+
+## Needs two machines
+
+The packaged build, host plus SOPHIE (`.\package.bat deploy`), both on Steam.
+
+### Creature sounds reach the other machine
+*Added 2026-11-28.* Calls and attack sounds are sent from the host; only a second machine shows
+they arrive. On SOPHIE, stand near a raptor and get it to go through calm, alert, pounce:
+- each sound is heard once, at the moment the host hears it, from where the raptor is;
+- footsteps are heard, and speed up when it runs;
+- on the host, `DinoCreatureSound alert` near a raptor is heard on SOPHIE too.
+
+In SOPHIE's log, every `plays <sound>` line should have a matching `makes its <sound> sound`
+line in the host's log, a moment earlier.
+
+### Nameplates' microphone lights up
+*Added 2026-11-29.* Multi-client PIE shares one voice talker map, so only two machines show it.
+Within range and in sight of each other, talk on SOPHIE: the microphone beside SOPHIE's player's
+name on the host lights green while they talk, dims within half a second of stopping, and stays
+dim through pauses between sentences. The host's log says `Nameplate: <name> shown as speaking (voice level ...)`.
+If it never lights, the voice level never passes 0.02: that line never appears, and
+`DinoSelfCheck` shows the plate without `speaking`.
+
+### A restart while someone is talking
+*Listed by the log checker for several sessions.* Talk continuously, on either machine, while the
+host restarts the round. Neither machine should crash, and voices should work in the new round.
+The checker drops this gap once it sees a restart with a voice playing.
+
+### Play with someone outside the local network
+*From `docs/PIPELINE.md` §7, "What is still unproven".* Every test so far was on one LAN, so the
+Steam relay path has never been used. Any session with a remote player proves it.
+
+---
+
+## Any test
+
+### One Alert per encounter
+*Added 2026-11-29.* A creature calls Alert once, then not again until it has gone back to
+Unaware. Get spotted, break line of sight a few times, let it find you again: one Alert. Then let
+it give up and wander off; the next time it spots you, it calls again. The log says `holds its
+Alert sound ... already raised the alarm`, then `has calmed down`.
+
+### Nameplates
+*Added 2026-11-29.* Multi-client PIE (Net Mode "Play As Listen Server", 2 players) is enough.
+A teammate's name shows over their head when they are in view and within 25 m, fades out
+towards 25 m, and disappears behind a wall, a tree, or in a bush. Down, it turns red with
+`DOWNED` and their seconds left, counting down; still hidden behind walls. Not shown for
+yourself, the dead, or in spectate for the teammate you follow. `DinoSelfCheck` lists each plate
+and why it is shown or hidden.
+
+---
+
+## To look at in the editor
+
+### A bush the T-Rex cannot stand in, with nothing in the way
+*Added 2026-11-29.* The self-check `Navmesh under bushes: TRex` fails on one bush at
+(1520, 4040) (`StaticMeshActor_UAID_D843AE162748F30703_1907451113`): navmesh all round it, none
+in its middle, and nothing solid found near the middle. The raptor can stand there. Press P in
+the editor and look at the ground there for something the check does not see, such as a slope
+too steep for the T-Rex or something just outside its reach. If nothing is there, Build Paths
+and save.

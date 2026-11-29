@@ -1,4 +1,4 @@
-#include "DinoSelfCheck.h"
+﻿#include "DinoSelfCheck.h"
 
 #include "AI/DinoAIControllerBase.h"
 #include "AI/DinoAttackComponent.h"
@@ -27,6 +27,8 @@
 #include "Online/DinoVoiceSubsystem.h"
 #include "Online/DinoVoiceTalker.h"
 #include "World/DinoBush.h"
+#include "GameFramework/GameMode.h"
+#include "UI/DinoNameplates.h"
 
 namespace
 {
@@ -653,6 +655,22 @@ namespace
 		}
 	}
 
+	/**
+	 * Nameplates are up during a round, and what each teammate's shows and why - the rule's own
+	 * reasons (DinoNameplateRules::Describe), so a missing name can be told from a hidden one.
+	 */
+	void CheckNameplates(TArray<FResult>& Out, const ADinoGameState& GameState, const APlayerController& Local)
+	{
+		if (GameState.GetMatchState() != MatchState::InProgress)
+		{
+			return;
+		}
+		const ADinoPlayerController* Dino = Cast<ADinoPlayerController>(&Local);
+		const UDinoNameplates* Plates = Dino ? Dino->GetNameplates() : nullptr;
+		Add(Out, Plates && Plates->IsInViewport(), TEXT("Nameplates"),
+			Plates && Plates->IsInViewport() ? Plates->DescribePlates() : FString(TEXT("not on screen during a round")));
+	}
+
 	/** This player is either in a living body or watching through a spectator camera. */
 	void CheckMyView(TArray<FResult>& Out, const ADinoGameState& GameState, const APlayerController& Local)
 	{
@@ -700,6 +718,7 @@ TArray<DinoSelfCheck::FResult> DinoSelfCheck::Run(APlayerController* LocalContro
 	CheckVoicePlayback(Results, *World, *GameState, *LocalController);
 	CheckWhatIHear(Results, *GameState, *LocalController, VoiceSettings);
 	CheckMyView(Results, *GameState, *LocalController);
+	CheckNameplates(Results, *GameState, *LocalController);
 	CheckBodyPoses(Results, *World);
 	if (bHost)
 	{

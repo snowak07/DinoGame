@@ -81,6 +81,8 @@ Draws on the host whether or not debug draw is on.
 | `dino.AI.FlaredVictimIgnoreSeconds 10` | How long a raptor shot off its victim leaves that victim alone. Host |
 | `dino.Bush.CheckSeconds 1.5` | How long a searching creature stops at a bush to check it; whoever is still inside at the end is found. Host |
 | `dino.Bush.TouchDistance 15` | Bodies this close (cm, edge to edge) are touching: a creature finds a player in a bush it bumps into. Host |
+| `dino.Nameplate.Range 2500` | How far (cm) away a teammate's nameplate can be seen, if nothing is in the way. This machine |
+| `dino.Nameplate.FadeDistance 500` | Over how much of that range (cm) a nameplate fades out. This machine |
 | `dino.Noise.Debug 1` | Draw how far voices carry (also on with `DinoAI.DebugDraw`). See below |
 
 The `dino.Noise.*` values are read live, so they can be tuned mid-session from the console.

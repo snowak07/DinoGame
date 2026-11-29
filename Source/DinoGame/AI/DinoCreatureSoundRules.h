@@ -29,13 +29,18 @@ namespace DinoCreatureSoundRules
 	 * not because they got away). Shot, a creature goes to look where the flare came from and
 	 * turns straight back to the player in front of it; that is neither a new sighting nor a lost
 	 * one, so neither Alert nor Lost Target.
+	 *
+	 * bAlertedSinceCalm: it has already raised the alarm since it was last Unaware. One Alert per
+	 * encounter: with a narrow sight cone, line of sight breaks and returns constantly in a chase,
+	 * and a roar at every re-sighting stopped meaning "it has found you". It calls again only after
+	 * giving up and going back to Unaware.
 	 */
-	inline EDinoCreatureSound ForAwarenessChange(EDinoAwareness Old, EDinoAwareness New, bool bNeverLostThem)
+	inline EDinoCreatureSound ForAwarenessChange(EDinoAwareness Old, EDinoAwareness New, bool bNeverLostThem, bool bAlertedSinceCalm)
 	{
 		const bool bNowOnToSomeone = New == EDinoAwareness::Alerted || New == EDinoAwareness::Hunting;
 		if (bNowOnToSomeone && !IsOnToSomeone(Old))
 		{
-			return bNeverLostThem ? EDinoCreatureSound::None : EDinoCreatureSound::Alert;
+			return bNeverLostThem || bAlertedSinceCalm ? EDinoCreatureSound::None : EDinoCreatureSound::Alert;
 		}
 		if (New == EDinoAwareness::Searching)
 		{

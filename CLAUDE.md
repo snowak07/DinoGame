@@ -107,7 +107,8 @@ differences:
 or what replicates when must state how it behaves in *both*. Prefer code that does not depend on
 which one it is, for example waiting for data to arrive instead of assuming it already has.
 Where something can only be proven packaged, say so plainly and test it on two machines before
-the next playtest, rather than calling it done because PIE worked. Turning on
+the next playtest, rather than calling it done because PIE worked. **Add it to
+`docs/TEST_QUEUE.md` in the same change**, with what to do and what to look for. Turning on
 `net.AllowPIESeamlessTravel 1` brings PIE restarts closer to packaged ones.
 
 ---
@@ -377,9 +378,31 @@ component's range settings the way player voices' is, so they carry and muffle a
   Lost Target likewise needs them actually out of sight. The AI tracks it (`HuntedTarget`,
   `bLostSightOfHunted`, set by any sight loss before perception's other filters), because
   `bHasLiveContact` cannot say: investigating clears it even with the player in plain view.
+- **And only once per encounter** (`bAlertedSinceCalm`): not again until it has been Unaware.
+  The sight cone is narrow, so line of sight breaks and returns all through a chase, and a roar
+  at every re-sighting stopped meaning "it has found you". Lost Target still plays each time.
 - **Hurt comes from the damage, not the stagger**, so a T-Rex (never staggered) still reacts.
 - Multi-client PIE runs every world in one process, so each sound is heard once per client there.
   The new sound itself is tested with `DinoCreatureSound`, packaged or PIE.
+
+### Nameplates
+
+`UDinoNameplates` (`UI/`), laid out in C++, added by the player controller each round like the
+downed overlay. Entirely local: each machine decides from what it already has, nothing new
+replicates. When a plate shows is `DinoNameplateRules::Decide` (unit tested), and the self-check
+`Nameplates` reports each teammate's plate with the rule's reason.
+
+- **Only for a teammate you could see**: alive, not the one you are looking out of, within
+  `dino.Nameplate.Range`, and a clear Visibility line from the camera to their head or middle. So
+  walls, trees and bushes hide names, as they hide players from creatures. **Down changes what it
+  says, not when it shows**: red, `DOWNED  23 s`, never through walls (a design decision).
+- **The microphone lights when they are heard here**: their talker's voice is playing on this
+  machine and its level was above a threshold in the last 0.4 s. The icon (`UDinoMicIcon`) is
+  drawn in `NativePaint`: the default font has no microphone glyph, and a drawing needs no texture
+  to cook. Not just "playing": the engine keeps a voice playing
+  through pauses. Read from the talker, so a muted player's stays dim. Like voice placement, it
+  can only be proven on two machines: multi-client PIE shares one talker map.
+- Each first (shown, downed, speaking) is logged once per teammate per round.
 
 ---
 
@@ -552,6 +575,7 @@ for c in $(grep -A1 "UFUNCTION(Exec)" Source/DinoGame/DinoPlayerController.h | g
 | `CLAUDE.md` | How to work in this codebase (this file) |
 | `docs/PIPELINE.md` | Team process: version control, art, builds, playtests |
 | `docs/CONSOLE.md` | Every console command and how to open the console. Kept in step with the code |
+| `docs/TEST_QUEUE.md` | Built but not yet proven: what the next two-machine (or any) test must check |
 | Notion, "Dino Game" | Live tasks and bugs. **"Dino Game (BACKUP)" is a duplicate — never write to it** |
 | `Builds/Windows/DinoGame/Saved/Logs/DinoGame.log` | What a packaged run actually did |
 

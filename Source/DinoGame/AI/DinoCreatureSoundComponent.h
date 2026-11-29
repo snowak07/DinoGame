@@ -172,6 +172,9 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<USoundAttenuation> RuntimeAttenuation;
 
+	/** Server: Alert has played since it was last Unaware, so it does not play again until then. */
+	bool bAlertedSinceCalm = false;
+
 	/** Distance walked since the last footfall. */
 	float StepCarried = 0.0f;
 

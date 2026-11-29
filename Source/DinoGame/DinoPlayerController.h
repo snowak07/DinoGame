@@ -242,6 +242,10 @@ public:
 	/** Puts back the view limits ConstrainView replaced. Safe to call when not constrained. */
 	void ReleaseViewConstraint();
 
+
+	/** This player's nameplates widget, or null before the first round. For DinoSelfCheck. */
+	const class UDinoNameplates* GetNameplates() const { return Nameplates; }
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -276,6 +280,10 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<class UDinoDownedOverlay> DownedOverlay;
+
+	/** Teammates' names over their heads. Added each round, like the downed overlay. */
+	UPROPERTY(Transient)
+	TObjectPtr<class UDinoNameplates> Nameplates;
 
 	void ShowMainMenu();
 	void OpenSessionMenu();

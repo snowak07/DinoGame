@@ -545,6 +545,8 @@ session, not a later nicety.
   session far better than "whenever it's ready."
 - **Bugs go in Notion, not the group chat.** Filing a row is the last step of every
   playtest session.
+- **Start a two-machine session with `docs/TEST_QUEUE.md`.** It lists what has been built
+  but can only be proven with two machines or a second player.
 - **Source art on the share, engine-ready assets in the repo.** No exceptions — this is
   what keeps the repo from becoming unaffordable.
 - **Steam must be running to play.** The build comes from itch, but the networking is
