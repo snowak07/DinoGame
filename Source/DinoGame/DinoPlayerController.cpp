@@ -19,6 +19,7 @@
 #include "UI/DinoSessionMenu.h"
 #include "UI/DinoDownedOverlay.h"
 #include "UI/DinoNameplates.h"
+#include "UI/DinoNightfallScreen.h"
 #include "UI/DinoSpectatorOverlay.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -272,8 +273,42 @@ void ADinoPlayerController::ShowMainMenu()
 
 // --- Session UI ------------------------------------------------------------------------------
 
+void ADinoPlayerController::ShowNightfallScreen(float Delay)
+{
+	if (!IsLocalController())
+	{
+		return;
+	}
+	GetWorldTimerManager().SetTimer(NightfallScreenTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		if (!NightfallScreen)
+		{
+			NightfallScreen = CreateWidget<UDinoNightfallScreen>(this, UDinoNightfallScreen::StaticClass());
+		}
+		if (NightfallScreen && !NightfallScreen->IsInViewport())
+		{
+			// Above the game's other overlays; the round-over menu takes it down when it opens.
+			NightfallScreen->AddToViewport(50);
+			UE_LOG(LogDinoGame, Log, TEXT("Nightfall screen up: \"%s\"."), UDinoNightfallScreen::Message);
+		}
+	}), FMath::Max(Delay, 0.01f), false);
+}
+
+void ADinoPlayerController::HideNightfallScreen(const TCHAR* Why)
+{
+	GetWorldTimerManager().ClearTimer(NightfallScreenTimer);
+	if (NightfallScreen && NightfallScreen->IsInViewport())
+	{
+		NightfallScreen->RemoveFromParent();
+		UE_LOG(LogDinoGame, Log, TEXT("Nightfall screen down: %s."), Why);
+	}
+}
+
 void ADinoPlayerController::OpenSessionMenu()
 {
+	// The end screen gives way to the round-over menu.
+	HideNightfallScreen(TEXT("the round-over menu opened"));
+
 	if (!SessionMenu)
 	{
 		SessionMenu = CreateWidget<UDinoSessionMenu>(this, UDinoSessionMenu::StaticClass());
@@ -468,6 +503,20 @@ void ADinoPlayerController::PollSessionUI()
 		else if (CurrentState == MatchState::InProgress)
 		{
 			CloseSessionMenu();
+		}
+
+		// A lost run ends faded to black and held there. A seamless restart keeps this controller's
+		// camera manager, fade and all (APlayerController::GetSeamlessTravelActorList), so the next
+		// lobby or round would start in the dark unless the fade is lifted here.
+		if ((CurrentState == MatchState::WaitingToStart || CurrentState == MatchState::InProgress)
+			&& PlayerCameraManager && PlayerCameraManager->FadeAmount > 0.0f)
+		{
+			UE_LOG(LogDinoGame, Log, TEXT("Lifting the nightfall fade (was %.2f) for %s."), PlayerCameraManager->FadeAmount, *CurrentState.ToString());
+			PlayerCameraManager->StopCameraFade();
+		}
+		if (CurrentState == MatchState::WaitingToStart || CurrentState == MatchState::InProgress)
+		{
+			HideNightfallScreen(TEXT("a new lobby or round began"));
 		}
 	}
 
@@ -1031,6 +1080,23 @@ void ADinoPlayerController::DinoCreatureSound(const FString& Sound)
 	DinoScreenLog(FString::Printf(TEXT("%s, %.0f m away: %s %s."), *Nearest->GetName(), NearestDistance / 100.0f,
 		*UEnum::GetDisplayValueAsText(Wanted).ToString(),
 		Sounds->GetSound(Wanted) ? *FString::Printf(TEXT("(%s)"), *Sounds->GetSound(Wanted)->GetName()) : TEXT("- slot empty, silent")));
+}
+
+void ADinoPlayerController::DinoTime(float Minutes)
+{
+	// The clock is the host's: a client changing its copy would be overwritten at once.
+	ADinoGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<ADinoGameMode>() : nullptr;
+	if (!HasAuthority() || !GameMode)
+	{
+		DinoScreenError(TEXT("DinoTime only works on the host - the run clock is kept there."));
+		return;
+	}
+	if (!GameMode->JumpRunClock(FMath::Max(0.0f, Minutes) * 60.0))
+	{
+		DinoScreenError(TEXT("DinoTime only works during a round - the clock starts with it."));
+		return;
+	}
+	DinoScreenLog(FString::Printf(TEXT("Run clock set to %.1f minutes in."), FMath::Max(0.0f, Minutes)));
 }
 
 void ADinoPlayerController::DinoHitDino(float Damage)

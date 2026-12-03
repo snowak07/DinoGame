@@ -194,6 +194,14 @@ public:
 	void DinoCreatureSound(const FString& Sound);
 
 	/**
+	 * Host: jumps the run clock to Minutes into the run, e.g. "DinoTime 4.9" for just before
+	 * sunset with the default 5-minute day. For seeing the light change, and nightfall, without
+	 * waiting.
+	 */
+	UFUNCTION(Exec)
+	void DinoTime(float Minutes);
+
+	/**
 	 * Host: puts you down, as a raptor's bite would - through the same damage path - so going
 	 * down, bleeding out and the screens can be tested solo.
 	 */
@@ -243,6 +251,13 @@ public:
 	void ReleaseViewConstraint();
 
 
+	/**
+	 * After Delay seconds - when the nightfall fade reaches black - puts up the end screen: "The
+	 * Dinosaurs have overwhelmed you". It stays until the round-over menu opens, or a new lobby or
+	 * round begins. Local; called on every machine by ADinoGameState::MulticastNightfall.
+	 */
+	void ShowNightfallScreen(float Delay);
+
 	/** This player's nameplates widget, or null before the first round. For DinoSelfCheck. */
 	const class UDinoNameplates* GetNameplates() const { return Nameplates; }
 
@@ -284,6 +299,14 @@ private:
 	/** Teammates' names over their heads. Added each round, like the downed overlay. */
 	UPROPERTY(Transient)
 	TObjectPtr<class UDinoNameplates> Nameplates;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UDinoNightfallScreen> NightfallScreen;
+
+	FTimerHandle NightfallScreenTimer;
+
+	/** Takes the end screen down, if it is up or still to come. Why is for the log. */
+	void HideNightfallScreen(const TCHAR* Why);
 
 	void ShowMainMenu();
 	void OpenSessionMenu();

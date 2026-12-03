@@ -404,6 +404,39 @@ replicates. When a plate shows is `DinoNameplateRules::Decide` (unit tested), an
   can only be proven on two machines: multi-client PIE shares one talker map.
 - Each first (shown, downed, speaking) is logged once per teammate per round.
 
+### Day and night
+
+A run is a day, then a night, then it is lost (GDD: "get back before nightfall"; for now 5 + 5
+minutes, `dino.Run.*`). The rules are `DinoDayNightRules` (unit tested).
+
+- **The host keeps the clock, every machine lights its own world from it.** `FDinoRunClock` on
+  `ADinoGameState` is an anchor (so much elapsed at such a server time) plus a rate, replicated as
+  one struct and read at `GetServerWorldTimeSeconds`, so every machine agrees with no per-second
+  traffic. Started in `HandleMatchHasStarted` from the server's current time: seamless travel
+  carries the world clock over, so never assume 0. A rate change (`dino.Run.TimeScale`, or
+  objectives through `ADinoGameMode::SetObjectiveTimeScale`) re-anchors, so the light never jumps.
+- **`UDinoDayNightSubsystem` moves the level's own sun** (the first movable directional light,
+  preferring the sky atmosphere's) by pitch, keeping its compass direction, and fades it out just
+  below the horizon so it never lights the world from underneath. The sky, its sunset colours and
+  the real-time sky light follow on their own. It adds a dim moonlight (its own light, not lighting
+  the atmosphere, so the sky stays dark) and an unbound post-process volume limiting how far the eye
+  adjusts: without it auto exposure turns night into an overcast day. A map without a movable sun
+  still runs the clock; the subsystem warns once and the self-check fails `Day/night`.
+- **Out of time is a death, through `KillPlayer`** (`UDinoDamageType_Nightfall`, kills outright),
+  so the round ends the usual way, but not at once. `ADinoGameState::MulticastNightfall` plays the
+  game mode's `NightfallRoar` for everyone and fades each screen to black over the roar's length
+  (`DinoDayNightRules::NightfallSeconds`: its own duration, else `NightfallFallbackSeconds`); the
+  host kills everyone still out as both end, and they can move until then. The roar lives on the
+  game mode, not a creature, so it plays whatever the map holds.
+- **The fade is held at black, and a seamless restart keeps the camera manager**
+  (`APlayerController::GetSeamlessTravelActorList`), so `ADinoPlayerController` lifts it when the
+  lobby or the next round begins. Without that the next round starts in the dark.
+- **Then the end screen** (`UDinoNightfallScreen`): black, "The Dinosaurs have overwhelmed you" in
+  red, fading in as the fade reaches black. Round over waits `NightfallScreenSeconds` (5) after
+  those deaths rather than the usual `SpectateDelay`, so it can be read (`RoundOverDelay`). Taken
+  down when the round-over menu opens, or with the fade when a lobby or round begins.
+- Announcements (sunset, nightfall) are made by each machine from the clock, not sent.
+
 ---
 
 ## Voice chat

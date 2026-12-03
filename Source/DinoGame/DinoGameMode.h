@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameMode.h"
 #include "DinoPlayerState.h"
+#include "World/DinoDayNightRules.h"
 #include "DinoGameMode.generated.h"
 
 class UDamageType;
@@ -110,6 +111,43 @@ public:
 	/** Seconds from death to spectating. Also how long round over waits after the last death. */
 	float GetSpectateDelay() const { return SpectateDelay; }
 
+	/**
+	 * The roar when the night runs out, for everyone at full volume, whatever creatures the map
+	 * has. Its length sets the fade to black and the moment the party dies, so they end together.
+	 * Set it on BP_FirstPersonGameMode.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dino|Run")
+	TObjectPtr<USoundBase> NightfallRoar;
+
+	/**
+	 * How long the nightfall takes when the roar has no fixed length (none set, or a Sound Cue that
+	 * picks between takes). Players can still move until it ends.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dino|Run", meta = (ClampMin = "1.0"))
+	float NightfallFallbackSeconds = 4.0f;
+
+	/**
+	 * How long the end screen ("The Dinosaurs have overwhelmed you") holds after the deaths, before
+	 * the round-over menu replaces it. Other deaths wait SpectateDelay.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dino|Run", meta = (ClampMin = "0.0"))
+	float NightfallScreenSeconds = 5.0f;
+
+	// --- Run clock: day, night, then the run is lost ------------------------------------------
+
+	/**
+	 * Jumps the run clock to Elapsed run seconds, e.g. to just before sunset to see it happen
+	 * (DinoTime). Returns false outside a round.
+	 */
+	bool JumpRunClock(double Elapsed);
+
+	/**
+	 * How fast the run's time passes because of how the players are doing: above 1 hurries the
+	 * night on, below 1 holds it off. Multiplies dino.Run.TimeScale. For objectives to call; logged
+	 * with Why. Re-anchors the clock, so the time of day never jumps.
+	 */
+	void SetObjectiveTimeScale(float Scale, const FString& Why);
+
 protected:
 	virtual void HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer) override;
 	virtual bool PlayerCanRestart_Implementation(APlayerController* Player) override;
@@ -183,4 +221,26 @@ private:
 	double AutoStartDeadline = -1.0;
 
 	double LastDeathTime = -1.0;
+
+	/** Starts the run clock from the start of the day at dino.Run.DayMinutes / NightMinutes, and its timer. */
+	void StartRunClock();
+
+	/** A few times a second during a round: applies rate changes, logs phases, ends the run at the cap. */
+	void UpdateRunClock();
+
+	/** Out of time: the roar and the fade to black start; KillEveryoneStillOut when they end. */
+	void Nightfall();
+
+	/** The end of the nightfall: everyone still out - standing or down - dies of Nightfall. */
+	void KillEveryoneStillOut();
+
+	FTimerHandle NightfallTimer;
+
+	/** Run seconds per real second right now: the console's dino.Run.TimeScale times the objectives'. */
+	float CurrentRunRate() const;
+
+	FTimerHandle RunClockTimer;
+	float ObjectiveTimeScale = 1.0f;
+	DinoDayNightRules::EPhase LastRunPhase = DinoDayNightRules::EPhase::NotStarted;
+	bool bNightfallDone = false;
 };

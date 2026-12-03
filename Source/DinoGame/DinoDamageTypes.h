@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/DamageType.h"
@@ -81,4 +81,17 @@ class DINOGAME_API UDinoDamageType_Fall : public UDinoDamageType
 
 public:
 	UDinoDamageType_Fall();
+};
+
+/**
+ * Out in the open when the night ran out: the run's hard cap (GDD: a dino roars and the game cuts
+ * to the death screen, the party jumped and overwhelmed). Dealt by ADinoGameMode, not a creature.
+ */
+UCLASS()
+class DINOGAME_API UDinoDamageType_Nightfall : public UDinoDamageType
+{
+	GENERATED_BODY()
+
+public:
+	UDinoDamageType_Nightfall();
 };

@@ -1,11 +1,11 @@
-#include "DinoDowned.h"
+﻿#include "DinoDowned.h"
 
 #include "HAL/IConsoleManager.h"
 
 namespace
 {
-	TAutoConsoleVariable<float> CVarBleedOutSeconds(TEXT("dino.Downed.BleedOutSeconds"), 45.0f,
-		TEXT("How long (s) a downed player lasts untouched before bleeding out. Damage while down shortens it. Default 45. Host."));
+	TAutoConsoleVariable<float> CVarBleedOutSeconds(TEXT("dino.Downed.BleedOutSeconds"), 120.0f,
+		TEXT("How long (s) a downed player lasts untouched before bleeding out. Damage while down shortens it. Default 120. Host."));
 
 	TAutoConsoleVariable<float> CVarReviveSeconds(TEXT("dino.Downed.ReviveSeconds"), 4.0f,
 		TEXT("How long (s) a teammate holds the revive key to stand a downed player up. Default 4. Host."));

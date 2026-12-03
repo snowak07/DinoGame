@@ -36,6 +36,18 @@ dim through pauses between sentences. The host's log says `Nameplate: <name> sho
 If it never lights, the voice level never passes 0.02: that line never appears, and
 `DinoSelfCheck` shows the plate without `speaking`.
 
+### Day and night agree between machines
+*Added 2026-11-30.* The clock is the host's; each machine lights its own world from it. With
+both machines in a round, `DinoTime 4.9` on the host: both see the sun set at the same moment, the
+same "The sun has set" message, and the same darkness through the night. Both logs' `Day/night:`
+lines give the phase changes; `DinoSelfCheck` on each shows the same phase and time left, and its
+sun within a degree of the rule. Then a restart: the new round starts at day on both.
+
+### Steam names on nameplates
+*Added 2026-11-30.* PIE names players after the machine (`DESKTOP-...-18BB`); packaged, they should
+be Steam display names. On both machines, check each other's nameplate shows the other's Steam
+name, and `DinoSelfCheck`'s `Nameplates` line says the same.
+
 ### A restart while someone is talking
 *Listed by the log checker for several sessions.* Talk continuously, on either machine, while the
 host restarts the round. Neither machine should crash, and voices should work in the new round.
@@ -62,6 +74,21 @@ towards 25 m, and disappears behind a wall, a tree, or in a bush. Down, it turns
 `DOWNED` and their seconds left, counting down; still hidden behind walls. Not shown for
 yourself, the dead, or in spectate for the teammate you follow. `DinoSelfCheck` lists each plate
 and why it is shown or hidden.
+
+### Day, night, and nightfall
+*Added 2026-11-30.* Any round, solo is fine. The sun starts high (40 degrees) and sinks; "Sunset in
+5:00" shows at the start. `DinoTime 4.9`: within seconds the sun sets with sunset colours, "The sun
+has set. 5:00 until the night takes you", and it darkens over the next minute or so, with a little
+blue moonlight. Judge by eye whether night is playable and frightening; tune with
+`dino.DayNight.MoonLux` and `dino.DayNight.NightMinEV100` live, and tell Claude the numbers. Then
+`DinoTime 9.9`: "Night has fallen", the game mode's Nightfall Roar plays while the screen fades to
+black over the roar's length, and you can still move until both end together; then everyone dies,
+"The Dinosaurs have overwhelmed you" fades in in red on black, and it gives way to the round-over
+menu (Tab menu: "was overwhelmed when night fell"). Logs: `Nightfall screen up`, then `down: the
+round-over menu opened`. The host's log says `Night has fallen
+... timed to the roar` (or `fallback length` if the cue reports no fixed length). Then restart:
+the next round must start in daylight, not black (`Lifting the nightfall fade`), in PIE and
+packaged both - packaged restarts keep the camera.
 
 ---
 

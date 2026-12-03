@@ -1,6 +1,12 @@
-#include "DinoGameState.h"
+﻿#include "DinoGameState.h"
 
 #include "DinoPlayerState.h"
+#include "Camera/PlayerCameraManager.h"
+#include "DinoGame.h"
+#include "DinoPlayerController.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "GameFramework/GameMode.h"
 #include "Net/UnrealNetwork.h"
 
@@ -9,6 +15,46 @@ void ADinoGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(ADinoGameState, JoinCode);
+	DOREPLIFETIME(ADinoGameState, RunClock);
+}
+
+void ADinoGameState::MulticastNightfall_Implementation(USoundBase* Roar, float Seconds)
+{
+	if (Roar)
+	{
+		UGameplayStatics::PlaySound2D(this, Roar);
+	}
+
+	// Held at black when done: the deaths, spectating and the round-over menu follow behind it.
+	// A seamless restart keeps the camera manager, so the next round's start clears it
+	// (ADinoPlayerController), or the new round would begin in the dark.
+	APlayerController* Local = UGameplayStatics::GetPlayerController(this, 0);
+	if (Local && Local->IsLocalController() && Local->PlayerCameraManager)
+	{
+		Local->PlayerCameraManager->StartCameraFade(0.0f, 1.0f, Seconds, FLinearColor::Black, false, true);
+	}
+
+	// Then the end screen, as the fade reaches black.
+	if (ADinoPlayerController* Dino = Cast<ADinoPlayerController>(Local))
+	{
+		Dino->ShowNightfallScreen(Seconds);
+	}
+
+	UE_LOG(LogDinoGame, Log, TEXT("Nightfall: %s, fading to black over %.1f s%s."), Roar ? *Roar->GetName() : TEXT("no roar set"),
+		Seconds, Local && Local->PlayerCameraManager ? TEXT("") : TEXT(" - but no local camera to fade"));
+}
+
+void ADinoGameState::SetRunClock(const FDinoRunClock& NewClock)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+	RunClock = NewClock;
+
+	// A game state otherwise sends updates on its own schedule; the clock should arrive with the
+	// round start, not a beat after it.
+	ForceNetUpdate();
 }
 
 int32 ADinoGameState::GetAlivePlayerCount() const

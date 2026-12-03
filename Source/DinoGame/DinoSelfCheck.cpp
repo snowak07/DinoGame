@@ -29,6 +29,7 @@
 #include "World/DinoBush.h"
 #include "GameFramework/GameMode.h"
 #include "UI/DinoNameplates.h"
+#include "World/DinoDayNightSubsystem.h"
 
 namespace
 {
@@ -671,6 +672,35 @@ namespace
 			Plates && Plates->IsInViewport() ? Plates->DescribePlates() : FString(TEXT("not on screen during a round")));
 	}
 
+	/**
+	 * The run clock is running in a round, and this machine's sun is where the clock says - the
+	 * rule (DinoDayNightRules::SunHeight) against the light itself, read back from the level.
+	 */
+	void CheckDayNight(TArray<FResult>& Out, UWorld& World, const ADinoGameState& GameState)
+	{
+		if (GameState.GetMatchState() != MatchState::InProgress)
+		{
+			return;
+		}
+		const FDinoRunClock& Clock = GameState.GetRunClock();
+		const double Now = GameState.GetServerWorldTimeSeconds();
+		const FString Time = FString::Printf(TEXT("%s, %s left in it, %.2fx"), DinoDayNightRules::Describe(Clock.PhaseAt(Now)),
+			*DinoDayNightRules::Clock(Clock.SecondsLeftInPhase(Now)), Clock.Rate);
+		if (!Clock.bRunning)
+		{
+			Add(Out, false, TEXT("Day/night"), TEXT("a round is on but the run clock never started"));
+			return;
+		}
+		const UDinoDayNightSubsystem* DayNight = World.GetSubsystem<UDinoDayNightSubsystem>();
+		if (!DayNight || !DayNight->HasSun())
+		{
+			Add(Out, false, TEXT("Day/night"), FString::Printf(TEXT("%s; but no movable sun in this map, so nothing shows it"), *Time));
+			return;
+		}
+		const bool bSunRight = FMath::Abs(DayNight->GetActualSunHeight() - DayNight->GetExpectedSunHeight()) <= 1.0f;
+		Add(Out, bSunRight, TEXT("Day/night"), FString::Printf(TEXT("%s; %s"), *Time, *DayNight->DescribeLight()));
+	}
+
 	/** This player is either in a living body or watching through a spectator camera. */
 	void CheckMyView(TArray<FResult>& Out, const ADinoGameState& GameState, const APlayerController& Local)
 	{
@@ -719,6 +749,7 @@ TArray<DinoSelfCheck::FResult> DinoSelfCheck::Run(APlayerController* LocalContro
 	CheckWhatIHear(Results, *GameState, *LocalController, VoiceSettings);
 	CheckMyView(Results, *GameState, *LocalController);
 	CheckNameplates(Results, *GameState, *LocalController);
+	CheckDayNight(Results, *World, *GameState);
 	CheckBodyPoses(Results, *World);
 	if (bHost)
 	{

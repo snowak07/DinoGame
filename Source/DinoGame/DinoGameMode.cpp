@@ -11,6 +11,7 @@
 #include "DinoSpectatorPawn.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Sound/SoundBase.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Online/DinoSessionSubsystem.h"
@@ -29,6 +30,18 @@ namespace
 	 * option from the last restart carries over, so the "lobby" starts a round by itself.
 	 */
 	const TCHAR* AutoStartOption = TEXT("DinoAutoStart");
+
+	TAutoConsoleVariable<float> CVarRunDayMinutes(TEXT("dino.Run.DayMinutes"), 5.0f,
+		TEXT("Minutes of daylight from the round's start to sunset. Read when a round starts. Default 5. Host."));
+
+	TAutoConsoleVariable<float> CVarRunNightMinutes(TEXT("dino.Run.NightMinutes"), 5.0f,
+		TEXT("Minutes from sunset until the night overwhelms anyone still out and the run is lost. Read when a round starts. Default 5. Host."));
+
+	TAutoConsoleVariable<float> CVarRunTimeScale(TEXT("dino.Run.TimeScale"), 1.0f,
+		TEXT("How fast the run's time passes: 2 is twice as fast, 0 stops the clock. Live. Default 1. Host."));
+
+	/** How often the host looks at the run clock. Lighting follows it every frame on every machine. */
+	constexpr float RunClockInterval = 0.25f;
 }
 
 ADinoGameMode::ADinoGameMode()
@@ -445,9 +458,10 @@ bool ADinoGameMode::ReadyToEndMatch_Implementation()
 	}
 
 	// Hold round over for the same beat as spectating, so the last player to die sees it happen
-	// before the menu covers it.
+	// before the menu covers it - or, for a run lost to nightfall, long enough to read its end screen.
 	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
-	return LastDeathTime < 0.0 || Now - LastDeathTime >= SpectateDelay;
+	const float Delay = DinoDayNightRules::RoundOverDelay(bNightfallDone, SpectateDelay, NightfallScreenSeconds);
+	return LastDeathTime < 0.0 || Now - LastDeathTime >= Delay;
 }
 
 void ADinoGameMode::HandleMatchHasStarted()
@@ -462,6 +476,154 @@ void ADinoGameMode::HandleMatchHasStarted()
 	// One-shot: the next lobby on this map should wait for the host again.
 	AutoStartPlayerCount = 0;
 	LastDeathTime = -1.0;
+
+	StartRunClock();
+}
+
+// --- Run clock -------------------------------------------------------------------------------
+
+float ADinoGameMode::CurrentRunRate() const
+{
+	return FMath::Max(0.0f, CVarRunTimeScale.GetValueOnGameThread()) * ObjectiveTimeScale;
+}
+
+void ADinoGameMode::StartRunClock()
+{
+	ADinoGameState* DinoState = GetGameState<ADinoGameState>();
+	if (!DinoState)
+	{
+		return;
+	}
+
+	ObjectiveTimeScale = 1.0f;
+
+	FDinoRunClock Clock;
+	Clock.bRunning = true;
+	Clock.DaySeconds = FMath::Max(1.0f, CVarRunDayMinutes.GetValueOnGameThread() * 60.0f);
+	Clock.NightSeconds = FMath::Max(1.0f, CVarRunNightMinutes.GetValueOnGameThread() * 60.0f);
+	Clock.ElapsedAtAnchor = 0.0;
+	// The server's own time, which is what clients' GetServerWorldTimeSeconds tracks. Recorded
+	// rather than assumed 0: seamless travel carries the world clock over.
+	Clock.AnchorServerTime = DinoState->GetServerWorldTimeSeconds();
+	Clock.Rate = CurrentRunRate();
+	DinoState->SetRunClock(Clock);
+
+	LastRunPhase = DinoDayNightRules::EPhase::Day;
+	bNightfallDone = false;
+	GetWorldTimerManager().SetTimer(RunClockTimer, this, &ADinoGameMode::UpdateRunClock, RunClockInterval, true);
+
+	UE_LOG(LogDinoNet, Log, TEXT("Run clock started: %s of day, %s of night, at %.2fx (server time %.1f)."),
+		*DinoDayNightRules::Clock(Clock.DaySeconds), *DinoDayNightRules::Clock(Clock.NightSeconds), Clock.Rate, Clock.AnchorServerTime);
+}
+
+void ADinoGameMode::UpdateRunClock()
+{
+	ADinoGameState* DinoState = GetGameState<ADinoGameState>();
+	if (!DinoState || !DinoState->GetRunClock().bRunning)
+	{
+		return;
+	}
+	const double Now = DinoState->GetServerWorldTimeSeconds();
+
+	// The console's scale is read live; a change re-anchors so the time of day carries on smoothly.
+	const float Rate = CurrentRunRate();
+	if (!FMath::IsNearlyEqual(Rate, DinoState->GetRunClock().Rate))
+	{
+		FDinoRunClock Changed = DinoState->GetRunClock();
+		const float OldRate = Changed.Rate;
+		Changed.SetRate(Rate, Now);
+		DinoState->SetRunClock(Changed);
+		UE_LOG(LogDinoNet, Log, TEXT("Run clock rate %.2fx -> %.2fx at %s elapsed."), OldRate, Rate,
+			*DinoDayNightRules::Clock(Changed.ElapsedAt(Now)));
+	}
+
+	const FDinoRunClock& Clock = DinoState->GetRunClock();
+	const DinoDayNightRules::EPhase Phase = Clock.PhaseAt(Now);
+	if (Phase != LastRunPhase)
+	{
+		UE_LOG(LogDinoNet, Log, TEXT("Run clock: %s -> %s at %s elapsed."), DinoDayNightRules::Describe(LastRunPhase),
+			DinoDayNightRules::Describe(Phase), *DinoDayNightRules::Clock(Clock.ElapsedAt(Now)));
+		LastRunPhase = Phase;
+	}
+
+	if (Phase == DinoDayNightRules::EPhase::Over && IsMatchInProgress() && !bNightfallDone)
+	{
+		Nightfall();
+	}
+}
+
+void ADinoGameMode::Nightfall()
+{
+	bNightfallDone = true;
+
+	ADinoGameState* DinoState = GetGameState<ADinoGameState>();
+	const float RoarDuration = NightfallRoar ? NightfallRoar->GetDuration() : 0.0f;
+	const float Seconds = DinoDayNightRules::NightfallSeconds(RoarDuration, NightfallFallbackSeconds);
+
+	// The roar and the fade start together on every machine; the deaths come when both end.
+	if (DinoState)
+	{
+		DinoState->MulticastNightfall(NightfallRoar, Seconds);
+	}
+	GetWorldTimerManager().SetTimer(NightfallTimer, this, &ADinoGameMode::KillEveryoneStillOut, Seconds, false);
+
+	UE_LOG(LogDinoNet, Log, TEXT("Night has fallen: the run is lost. Roar %s (%.1f s), fade to black, deaths in %.1f s%s."),
+		NightfallRoar ? *NightfallRoar->GetName() : TEXT("not set"), RoarDuration, Seconds,
+		NightfallRoar && FMath::IsNearlyEqual(Seconds, RoarDuration) ? TEXT(", timed to the roar") : TEXT(" (fallback length)"));
+}
+
+void ADinoGameMode::KillEveryoneStillOut()
+{
+	if (!IsMatchInProgress())
+	{
+		return;	// everyone died some other way in the meantime, and the round is already over
+	}
+
+	// Everyone still out - standing or down - is lost. Through KillPlayer like any death, so the
+	// round ends the usual way, after the usual beat.
+	TArray<AController*> StillOut;
+	if (const ADinoGameState* DinoState = GetGameState<ADinoGameState>())
+	{
+		for (APlayerState* State : DinoState->PlayerArray)
+		{
+			const ADinoPlayerState* DinoPlayer = Cast<ADinoPlayerState>(State);
+			if (DinoPlayer && DinoPlayer->IsAlive())
+			{
+				StillOut.Add(Cast<AController>(DinoPlayer->GetOwner()));
+			}
+		}
+	}
+	UE_LOG(LogDinoNet, Log, TEXT("Nightfall over: %d player(s) still out are overwhelmed."), StillOut.Num());
+	for (AController* Player : StillOut)
+	{
+		KillPlayer(Player, UDinoDamageType_Nightfall::StaticClass());
+	}
+}
+
+bool ADinoGameMode::JumpRunClock(double Elapsed)
+{
+	ADinoGameState* DinoState = GetGameState<ADinoGameState>();
+	if (!DinoState || !IsMatchInProgress() || !DinoState->GetRunClock().bRunning)
+	{
+		return false;
+	}
+	FDinoRunClock Clock = DinoState->GetRunClock();
+	Clock.JumpTo(Elapsed, DinoState->GetServerWorldTimeSeconds());
+	DinoState->SetRunClock(Clock);
+	UE_LOG(LogDinoNet, Log, TEXT("Run clock jumped to %s elapsed."), *DinoDayNightRules::Clock(Elapsed));
+	return true;
+}
+
+void ADinoGameMode::SetObjectiveTimeScale(float Scale, const FString& Why)
+{
+	const float Clamped = FMath::Max(0.0f, Scale);
+	if (FMath::IsNearlyEqual(Clamped, ObjectiveTimeScale))
+	{
+		return;
+	}
+	UE_LOG(LogDinoNet, Log, TEXT("Run time scale from objectives %.2f -> %.2f: %s."), ObjectiveTimeScale, Clamped, *Why);
+	ObjectiveTimeScale = Clamped;
+	UpdateRunClock();	// applies it now rather than at the next tick
 }
 
 bool ADinoGameMode::StartRound()

@@ -1,4 +1,4 @@
-#include "DinoDamageTypes.h"
+﻿#include "DinoDamageTypes.h"
 
 UDinoDamageType_Bite::UDinoDamageType_Bite()
 {
@@ -25,6 +25,11 @@ UDinoDamageType_Devour::UDinoDamageType_Devour()
 UDinoDamageType_Fall::UDinoDamageType_Fall()
 {
 	DeathDescription = TEXT("fell to their death");
+}
+
+UDinoDamageType_Nightfall::UDinoDamageType_Nightfall()
+{
+	DeathDescription = TEXT("was overwhelmed when night fell");
 }
 
 FString UDinoDamageType::DescribeDeath(TSubclassOf<UDamageType> Cause)

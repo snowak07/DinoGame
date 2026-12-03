@@ -29,6 +29,7 @@ counts as the host. With several PIE players, use the server's window.
 | `DinoSetState auto` | yes | Release the lock; perception takes over again |
 | `DinoHitDino [damage]` | yes | Hit the nearest living creature. Damage defaults to 25 |
 | `DinoCreatureSound <sound>` | yes | The nearest creature makes one of its sounds, heard on every machine: `idle`, `curious`, `alert`, `lost`, `sniff`, `windup`, `pounce`, `catch`, `hurt`, `death`, `footstep`. Partial names work. An unknown name lists which of its slots are filled |
+| `DinoTime <minutes>` | yes | Jump the run clock to that many minutes into the round, e.g. `DinoTime 4.9` for just before sunset. Only during a round |
 | `DinoDown` | yes | Put yourself down, as a raptor's bite would. Needs a second player still standing: alone, nobody is left to revive you, so you bleed out at once and the round ends |
 | `DinoRevive` | yes | Stand yourself back up from down, as a teammate's revive would |
 | `DinoVisionTest [on\|off]` | yes | Freeze every creature and show, moment to moment, whether it can see you. No argument toggles |
@@ -74,7 +75,7 @@ Draws on the host whether or not debug draw is on.
 | `dino.Noise.LandingRange 1000` | How far (cm) landing from a jump or a fall carries. Host |
 | `dino.Stealth.CrouchSightFactor 0.6` | A crouched player is seen only within this fraction of a creature's sight range. Host |
 | `dino.Stealth.CrouchCloseSenseFactor 0.5` | A crouched player is felt only within this fraction of the 3 m close sense. Host |
-| `dino.Downed.BleedOutSeconds 45` | How long a downed player lasts untouched. Damage while down shortens it. Host |
+| `dino.Downed.BleedOutSeconds 120` | How long a downed player lasts untouched. Damage while down shortens it. Host |
 | `dino.Downed.ReviveSeconds 4` | How long the revive key has to be held. Host |
 | `dino.Downed.ReviveRange 200` | How close (cm) a reviver has to stay. Host |
 | `dino.Downed.ReviveHealth 0.2` | Share of max health a revived player stands up with. Host |
@@ -83,6 +84,14 @@ Draws on the host whether or not debug draw is on.
 | `dino.Bush.TouchDistance 15` | Bodies this close (cm, edge to edge) are touching: a creature finds a player in a bush it bumps into. Host |
 | `dino.Nameplate.Range 2500` | How far (cm) away a teammate's nameplate can be seen, if nothing is in the way. This machine |
 | `dino.Nameplate.FadeDistance 500` | Over how much of that range (cm) a nameplate fades out. This machine |
+| `dino.Run.DayMinutes 5` | Minutes of daylight from the round's start to sunset. Read when a round starts. Host |
+| `dino.Run.NightMinutes 5` | Minutes from sunset until anyone still out is overwhelmed and the run is lost. Read when a round starts. Host |
+| `dino.Run.TimeScale 1` | How fast the run's time passes: `2` twice as fast, `0` stops the clock. Live. Host |
+| `dino.DayNight.StartSunHeight 40` | The sun's height (degrees) at the start of a run and in the lobby. This machine |
+| `dino.DayNight.EndSunHeight -20` | How far below the horizon (degrees) the sun has gone when the night runs out. This machine |
+| `dino.DayNight.FullDarkHeight -10` | Sun height (degrees) at which it is fully dark. This machine |
+| `dino.DayNight.MoonLux 0.5` | Moonlight at full dark. Raise it if night is unplayably dark, lower it for dread. This machine |
+| `dino.DayNight.NightMinEV100 -1` | At full dark, the darkest scene the eye adjusts to. Higher keeps night darker. This machine |
 | `dino.Noise.Debug 1` | Draw how far voices carry (also on with `DinoAI.DebugDraw`). See below |
 
 The `dino.Noise.*` values are read live, so they can be tuned mid-session from the console.
@@ -229,7 +238,7 @@ thing to do in any solo test.
 
 **Going down.** A raptor's bite takes your health to zero and puts you **down**, not dead: you
 lie on your back as when pinned, unable to move or shoot, with your view held to a little room
-either side (you can still talk), and a red bar shows how long you have (45 s, less while a
+either side (you can still talk), and a red bar shows how long you have (2 minutes, less while a
 raptor keeps biting). You stay down if the raptor is shot off you. A teammate holding E next to you stands you back up at 20% health. A
 T-Rex's bite and falls kill outright. If nobody is left standing, everyone still down bleeds out
 and the round ends. Shooting a raptor off a downed player makes it leave them alone for 10 s.

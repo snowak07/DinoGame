@@ -1,8 +1,11 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameState.h"
 #include "DinoPlayerState.h"
+#include "World/DinoRunClock.h"
+
+class USoundBase;
 #include "DinoGameState.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FDinoPlayerListChanged);
@@ -77,7 +80,32 @@ public:
 	/** Server only. */
 	void SetJoinCode(const FString& NewJoinCode);
 
+	// --- Run clock -------------------------------------------------------------------------
+	// Day, then night, then the run is lost. Only the host's game mode writes it; every machine
+	// reads it at the server's time, so they agree without per-second traffic.
+
+	const FDinoRunClock& GetRunClock() const { return RunClock; }
+
+	/** Run seconds elapsed now, on this machine's view of the server's time. */
+	double GetRunElapsed() const { return RunClock.ElapsedAt(GetServerWorldTimeSeconds()); }
+
+	DinoDayNightRules::EPhase GetRunPhase() const { return RunClock.PhaseAt(GetServerWorldTimeSeconds()); }
+
+	/** Server only: replaces the clock and sends it at once. */
+	void SetRunClock(const FDinoRunClock& NewClock);
+
+	/**
+	 * The end of a lost run, on every machine: the roar (may be null) at full volume, and this
+	 * machine's screen fading to black over Seconds. The host kills everyone still out when it
+	 * ends (ADinoGameMode); players can move until then. Reliable: it is the run's ending.
+	 */
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastNightfall(USoundBase* Roar, float Seconds);
+
 protected:
 	UPROPERTY(Replicated)
 	FString JoinCode;
+
+	UPROPERTY(Replicated)
+	FDinoRunClock RunClock;
 };
