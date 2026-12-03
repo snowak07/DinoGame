@@ -288,6 +288,15 @@ public:
 	/** Server only. Turning it off resumes normal AI from whatever it can see at that moment. */
 	void SetVisionTest(bool bEnable);
 
+	/**
+	 * Server only: the run is over - stop for good. Drops any attack (letting go of anyone pinned),
+	 * forgets its target, stops moving, pauses its StateTree, and ignores everything it senses from
+	 * then on. Until the map reloads; there is no way back. Why is for the log.
+	 */
+	void StandDown(const TCHAR* Why);
+
+	bool HasStoodDown() const { return bStoodDown; }
+
 	bool IsInVisionTest() const { return bVisionTest; }
 
 	/**
@@ -762,6 +771,9 @@ private:
 	FString ExplainSight(const AActor* Target) const;
 
 	bool bVisionTest = false;
+
+	/** The run is over (StandDown): it does nothing more this map. */
+	bool bStoodDown = false;
 
 	void OnSearchQueryFinished(TSharedPtr<FEnvQueryResult> Result);
 

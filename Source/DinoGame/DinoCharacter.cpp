@@ -16,6 +16,9 @@
 #include "DinoDamageTypes.h"
 #include "Engine/DamageEvents.h"
 #include "DinoGame.h"
+#include "DinoGameState.h"
+#include "Objectives/DinoObjectiveRules.h"
+#include "Objectives/DinoUseComponent.h"
 #include "DinoGameMode.h"
 #include "DinoPlayerController.h"
 #include "DinoPlayerState.h"
@@ -47,6 +50,7 @@ ADinoCharacter::ADinoCharacter()
 	// component, so the reparented Blueprint picks it up without any editor work.
 
 	FlareGun = CreateDefaultSubobject<UDinoFlareGunComponent>(TEXT("FlareGun"));
+	Use = CreateDefaultSubobject<UDinoUseComponent>(TEXT("Use"));
 
 	// Off by default in the engine; without it Crouch() silently does nothing.
 	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
@@ -111,6 +115,13 @@ void ADinoCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 void ADinoCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	RemoveCharacterInput();
+
+	// A player leaving the game, or a body removed: the part stays in the world. Not on a map
+	// unloading, when everything goes anyway.
+	if (HasAuthority() && Use && EndPlayReason == EEndPlayReason::Destroyed)
+	{
+		Use->DropCarried(TEXT("they left"));
+	}
 
 	if (ADinoPlayerState* DinoState = GetPlayerState<ADinoPlayerState>())
 	{
@@ -499,6 +510,15 @@ float ADinoCharacter::TakeDamage(float Damage, const FDamageEvent& DamageEvent, 
 		return 0.0f;
 	}
 
+	// Once the run is won or lost, nothing changes anyone's fate: whatever was already on its way
+	// (a pounce in the air as the part reached camp) lands harmlessly behind the end screen.
+	const ADinoGameState* GameState = GetWorld() ? GetWorld()->GetGameState<ADinoGameState>() : nullptr;
+	if (!DinoObjectiveRules::TakesDamage(GameState ? GameState->GetRunResult() : EDinoRunResult::None))
+	{
+		UE_LOG(LogDinoGame, Log, TEXT("%s: %.0f damage from %s ignored - the run is already decided."), *GetName(), ActualDamage, *GetNameSafe(DamageCauser));
+		return 0.0f;
+	}
+
 	const FDinoVitalsState Old = Vitals;
 	DinoHealthRules::FVitals Next{ Vitals.Health, Vitals.bDowned, Vitals.BleedOut };
 	const DinoHealthRules::EChange Change = DinoHealthRules::ApplyDamage(Next, ActualDamage,
@@ -637,6 +657,13 @@ void ADinoCharacter::ApplyVitalsChange(const FDinoVitalsState& Old)
 
 void ADinoCharacter::HandleDowned()
 {
+	// Down, they let go of anything they carry: it lands where they fall, for someone else.
+	if (HasAuthority() && Use)
+	{
+		Use->DropCarried(TEXT("they went down"));
+		Use->StopUse(TEXT("they went down"));
+	}
+
 	// The same on every machine, so the downed player's own client stops predicting movement at
 	// the moment the server stops accepting it.
 	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
@@ -781,15 +808,31 @@ ADinoCharacter* ADinoCharacter::FindReviveTarget() const
 
 void ADinoCharacter::HandleRevivePressed()
 {
-	if (ADinoCharacter* Target = FindReviveTarget())
+	// One key for both. A downed teammate in front comes first - unless your hands are full, when
+	// it puts the boat part down (press again to revive). Otherwise it uses what you look at.
+	ADinoCharacter* Target = IsCarrying() ? nullptr : FindReviveTarget();
+	if (Target)
 	{
 		ServerBeginRevive(Target);
+	}
+	else if (Use)
+	{
+		Use->PressUse();
 	}
 }
 
 void ADinoCharacter::HandleReviveReleased()
 {
 	ServerStopRevive();
+	if (Use)
+	{
+		Use->ReleaseUse();
+	}
+}
+
+bool ADinoCharacter::IsCarrying() const
+{
+	return Use && Use->IsCarrying();
 }
 
 void ADinoCharacter::ServerBeginRevive_Implementation(ADinoCharacter* Target)
@@ -800,6 +843,12 @@ void ADinoCharacter::ServerBeginRevive_Implementation(ADinoCharacter* Target)
 	}
 
 	StopReviving(nullptr);
+
+	if (IsCarrying())
+	{
+		UE_LOG(LogDinoGame, Log, TEXT("Revive: %s can't revive %s - their hands are full (carrying the boat part)."), *GetName(), *Target->GetName());
+		return;
+	}
 
 	// Someone else already at it: one reviver at a time.
 	if (Target->ReviveState.Reviver && Target->ReviveState.Reviver != this)
@@ -878,6 +927,12 @@ void ADinoCharacter::StopReviving(const TCHAR* Reason)
 
 void ADinoCharacter::HandleDeath()
 {
+	if (HasAuthority() && Use)
+	{
+		Use->DropCarried(TEXT("they died"));
+		Use->StopUse(TEXT("they died"));
+	}
+
 	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
 	{
 		Movement->StopMovementImmediately();

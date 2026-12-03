@@ -202,6 +202,14 @@ public:
 	void DinoTime(float Minutes);
 
 	/**
+	 * Host: the run's objective, for testing. "status" says where it is; "power" starts the
+	 * generator as if you held E on it; "part" puts the boat part in your hands (once the generator
+	 * runs); "win" delivers it to camp.
+	 */
+	UFUNCTION(Exec)
+	void DinoObjective(const FString& Action);
+
+	/**
 	 * Host: puts you down, as a raptor's bite would - through the same damage path - so going
 	 * down, bleeding out and the screens can be tested solo.
 	 */
@@ -252,11 +260,15 @@ public:
 
 
 	/**
-	 * After Delay seconds - when the nightfall fade reaches black - puts up the end screen: "The
-	 * Dinosaurs have overwhelmed you". It stays until the round-over menu opens, or a new lobby or
-	 * round begins. Local; called on every machine by ADinoGameState::MulticastNightfall.
+	 * After Delay seconds - when the ending's fade reaches black - puts up the end screen with
+	 * Message in Colour ("The Dinosaurs have overwhelmed you", "The boat part is secured"). It stays
+	 * until the round-over menu opens, or a new lobby or round begins. Local; called on every
+	 * machine by ADinoGameState's ending multicasts.
 	 */
-	void ShowNightfallScreen(float Delay);
+	void ShowEndScreen(float Delay, const FString& Message, const FLinearColor& Colour);
+
+	/** This player's objective line and use prompt, or null before the first round. For DinoSelfCheck. */
+	const class UDinoObjectiveOverlay* GetObjectiveOverlay() const { return ObjectiveOverlay; }
 
 	/** This player's nameplates widget, or null before the first round. For DinoSelfCheck. */
 	const class UDinoNameplates* GetNameplates() const { return Nameplates; }
@@ -301,12 +313,16 @@ private:
 	TObjectPtr<class UDinoNameplates> Nameplates;
 
 	UPROPERTY(Transient)
-	TObjectPtr<class UDinoNightfallScreen> NightfallScreen;
+	TObjectPtr<class UDinoEndScreen> EndScreen;
 
-	FTimerHandle NightfallScreenTimer;
+	FTimerHandle EndScreenTimer;
 
 	/** Takes the end screen down, if it is up or still to come. Why is for the log. */
-	void HideNightfallScreen(const TCHAR* Why);
+	void HideEndScreen(const TCHAR* Why);
+
+	/** The objective line and the use prompt. Added each round, like the nameplates. */
+	UPROPERTY(Transient)
+	TObjectPtr<class UDinoObjectiveOverlay> ObjectiveOverlay;
 
 	void ShowMainMenu();
 	void OpenSessionMenu();

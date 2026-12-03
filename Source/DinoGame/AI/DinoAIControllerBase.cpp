@@ -228,7 +228,7 @@ bool ADinoAIControllerBase::IsValidTarget(const AActor* Actor) const
 
 void ADinoAIControllerBase::HandlePerceptionUpdated(AActor* Actor, FAIStimulus Stimulus)
 {
-	if (!HasAuthority() || IsCreatureDead())
+	if (!HasAuthority() || IsCreatureDead() || bStoodDown)
 	{
 		return;
 	}
@@ -594,7 +594,7 @@ bool ADinoAIControllerBase::IsCreatureDead() const
 
 void ADinoAIControllerBase::TickCombat()
 {
-	if (IsCreatureDead())
+	if (IsCreatureDead() || bStoodDown)
 	{
 		return;
 	}
@@ -718,7 +718,7 @@ bool ADinoAIControllerBase::Investigate(const FVector& Location, AActor* Source,
 {
 	const APawn* Self = GetPawn();
 	UWorld* World = GetWorld();
-	if (!HasAuthority() || !Self || !World || bVisionTest || bAwarenessLocked || IsCreatureDead())
+	if (!HasAuthority() || !Self || !World || bVisionTest || bAwarenessLocked || bStoodDown || IsCreatureDead())
 	{
 		return false;
 	}
@@ -1310,8 +1310,8 @@ void ADinoAIControllerBase::HandleAttackFinished(EDinoAttackOutcome Outcome)
 		bHasLiveContact ? TEXT("live") : TEXT("lost"));
 
 	// A locked state stays where the debug command put it; the task will attack again. A vision
-	// test cancels any attack on entry, and owns awareness from then on.
-	if (IsCreatureDead() || bAwarenessLocked || bVisionTest)
+	// test cancels any attack on entry, and owns awareness from then on. Stood down, it is done.
+	if (IsCreatureDead() || bAwarenessLocked || bVisionTest || bStoodDown)
 	{
 		return;
 	}
@@ -1410,6 +1410,44 @@ void ADinoAIControllerBase::ApplySightConfig()
 	SightConfig->AutoSuccessRangeFromLastSeenLocation = AutoSuccessRangeFromLastSeen;
 	SightConfig->SetMaxAge(MemoryDuration);
 	Perception->ConfigureSense(*SightConfig);
+}
+
+void ADinoAIControllerBase::StandDown(const TCHAR* Why)
+{
+	if (!HasAuthority() || bStoodDown)
+	{
+		return;
+	}
+
+	// Set first, as the vision test does, so the attack cancelled below finishes into a controller
+	// that already ignores the finish rather than one that starts a search on its way out.
+	bStoodDown = true;
+	bAwarenessLocked = false;
+	const FString Was = CurrentTarget ? FString::Printf(TEXT(", was after %s"), *CurrentTarget->GetName()) : FString();
+
+	if (AttackComponent)
+	{
+		AttackComponent->CancelAttack();	// releases a pinned or held victim
+	}
+	GetWorldTimerManager().ClearTimer(MemoryTimer);
+	GetWorldTimerManager().ClearTimer(LostSightTimer);
+	GetWorldTimerManager().ClearTimer(SearchLegTimer);
+	ClearFocus(EAIFocusPriority::Gameplay);
+	StopChase();
+	if (Idle)
+	{
+		Idle->EndIdle();
+	}
+	StopMovement();
+	CurrentTarget = nullptr;
+	bHasLiveContact = false;
+	if (StateTreeAI)
+	{
+		StateTreeAI->StopLogic(TEXT("Stood down"));
+	}
+	ApplyAwareness(EDinoAwareness::Unaware);
+
+	UE_LOG(LogDinoGame, Log, TEXT("%s stands down: %s%s."), *GetName(), Why, *Was);
 }
 
 void ADinoAIControllerBase::SetVisionTest(bool bEnable)

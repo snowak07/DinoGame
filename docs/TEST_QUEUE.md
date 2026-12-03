@@ -48,6 +48,16 @@ sun within a degree of the rule. Then a restart: the new round starts at day on 
 be Steam display names. On both machines, check each other's nameplate shows the other's Steam
 name, and `DinoSelfCheck`'s `Nameplates` line says the same.
 
+### The objective on a client
+*Added 2026-12-02.* PIE shows it works; only two machines show it works for a client, through real
+latency. On SOPHIE (a client): hold E on the generator - the bar fills, the alarm is heard on both
+machines from the generator. Pick up the part (E): the host sees it in SOPHIE's player's hands;
+SOPHIE walks at 70% speed **without stuttering** (if it stutters, the speed is not being applied on
+the client as well as the host); the flare gun will not fire. Drop it (E), pick it up on the host,
+get downed with it - it drops where they fall. Carry it into camp: both see "The boat part is
+secured" and round over 7 s later. Both logs: `Objective: ... -> ...` stage lines (host),
+`... carries the boat part: walking 420` on the carrier's machine, `End screen up`.
+
 ### A restart while someone is talking
 *Listed by the log checker for several sessions.* Talk continuously, on either machine, while the
 host restarts the round. Neither machine should crash, and voices should work in the new round.
@@ -89,6 +99,17 @@ round-over menu opened`. The host's log says `Night has fallen
 ... timed to the roar` (or `fallback length` if the cue reports no fixed length). Then restart:
 the next round must start in daylight, not black (`Lifting the nightfall fade`), in PIE and
 packaged both - packaged restarts keep the camera.
+
+### The objective, solo
+*Added 2026-12-02.* PIE, one player, after placing sites and a camp. The objective line reads "Find
+the generator and start it"; only one site is visible. Hold E on its generator ~6 s (letting go
+starts over; the bar shows it; the crank sound plays only while E is held); the alarm sounds, the line becomes "Hold out until the alarm stops...", creatures come to
+investigate the generator, and the part says "Released when the alarm stops" and cannot be taken.
+After 45 s the alarm stops and the line becomes "Take the boat part". Pick the part up, walk slower, try the flare gun (nothing), drop
+and pick up again, then carry it into camp: fade to "The boat part is secured", round over. Win with a raptor on you:
+it lets go and stands still, and you stay standing (logs: `stands down: the run is won`, and
+`damage ... ignored - the run is already decided` if a hit was already on its way). Restart
+a few times: a different site each time, at random. `DinoObjective status` at any point.
 
 ---
 

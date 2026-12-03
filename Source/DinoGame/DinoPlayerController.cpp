@@ -19,7 +19,8 @@
 #include "UI/DinoSessionMenu.h"
 #include "UI/DinoDownedOverlay.h"
 #include "UI/DinoNameplates.h"
-#include "UI/DinoNightfallScreen.h"
+#include "UI/DinoEndScreen.h"
+#include "UI/DinoObjectiveOverlay.h"
 #include "UI/DinoSpectatorOverlay.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -273,41 +274,62 @@ void ADinoPlayerController::ShowMainMenu()
 
 // --- Session UI ------------------------------------------------------------------------------
 
-void ADinoPlayerController::ShowNightfallScreen(float Delay)
+void ADinoPlayerController::ShowEndScreen(float Delay, const FString& Message, const FLinearColor& Colour)
 {
 	if (!IsLocalController())
 	{
 		return;
 	}
-	GetWorldTimerManager().SetTimer(NightfallScreenTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+	GetWorldTimerManager().SetTimer(EndScreenTimer, FTimerDelegate::CreateWeakLambda(this, [this, Message, Colour]()
 	{
-		if (!NightfallScreen)
+		if (!EndScreen)
 		{
-			NightfallScreen = CreateWidget<UDinoNightfallScreen>(this, UDinoNightfallScreen::StaticClass());
+			EndScreen = CreateWidget<UDinoEndScreen>(this, UDinoEndScreen::StaticClass());
 		}
-		if (NightfallScreen && !NightfallScreen->IsInViewport())
+		if (EndScreen)
+		{
+			EndScreen->SetEnding(Message, Colour);
+		}
+		if (EndScreen && !EndScreen->IsInViewport())
 		{
 			// Above the game's other overlays; the round-over menu takes it down when it opens.
-			NightfallScreen->AddToViewport(50);
-			UE_LOG(LogDinoGame, Log, TEXT("Nightfall screen up: \"%s\"."), UDinoNightfallScreen::Message);
+			EndScreen->AddToViewport(50);
+			UE_LOG(LogDinoGame, Log, TEXT("End screen up: \"%s\"."), *Message);
 		}
 	}), FMath::Max(Delay, 0.01f), false);
 }
 
-void ADinoPlayerController::HideNightfallScreen(const TCHAR* Why)
+void ADinoPlayerController::HideEndScreen(const TCHAR* Why)
 {
-	GetWorldTimerManager().ClearTimer(NightfallScreenTimer);
-	if (NightfallScreen && NightfallScreen->IsInViewport())
+	GetWorldTimerManager().ClearTimer(EndScreenTimer);
+	if (EndScreen && EndScreen->IsInViewport())
 	{
-		NightfallScreen->RemoveFromParent();
-		UE_LOG(LogDinoGame, Log, TEXT("Nightfall screen down: %s."), Why);
+		EndScreen->RemoveFromParent();
+		UE_LOG(LogDinoGame, Log, TEXT("End screen down: %s."), Why);
 	}
+}
+
+void ADinoPlayerController::DinoObjective(const FString& Action)
+{
+	ADinoGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<ADinoGameMode>() : nullptr;
+	if (!HasAuthority() || !GameMode)
+	{
+		DinoScreenError(TEXT("DinoObjective only works on the host - the objective is run there."));
+		return;
+	}
+	FString Result;
+	if (!GameMode->DebugObjective(Action, Cast<ADinoCharacter>(GetPawn()), Result))
+	{
+		DinoScreenError(Result);
+		return;
+	}
+	DinoScreenLog(Result);
 }
 
 void ADinoPlayerController::OpenSessionMenu()
 {
 	// The end screen gives way to the round-over menu.
-	HideNightfallScreen(TEXT("the round-over menu opened"));
+	HideEndScreen(TEXT("the round-over menu opened"));
 
 	if (!SessionMenu)
 	{
@@ -516,7 +538,7 @@ void ADinoPlayerController::PollSessionUI()
 		}
 		if (CurrentState == MatchState::WaitingToStart || CurrentState == MatchState::InProgress)
 		{
-			HideNightfallScreen(TEXT("a new lobby or round began"));
+			HideEndScreen(TEXT("a new lobby or round began"));
 		}
 	}
 
@@ -559,6 +581,17 @@ void ADinoPlayerController::PollSessionUI()
 	{
 		Nameplates = CreateWidget<UDinoNameplates>(this, UDinoNameplates::StaticClass());
 	}
+	// The objective line and use prompt, the same way.
+	if (!ObjectiveOverlay)
+	{
+		ObjectiveOverlay = CreateWidget<UDinoObjectiveOverlay>(this, UDinoObjectiveOverlay::StaticClass());
+	}
+	if (ObjectiveOverlay && !ObjectiveOverlay->IsInViewport() && CurrentState == MatchState::InProgress)
+	{
+		ObjectiveOverlay->AddToViewport(2);
+		UE_LOG(LogDinoGame, Log, TEXT("Objective overlay on for this round."));
+	}
+
 	if (Nameplates && !Nameplates->IsInViewport() && CurrentState == MatchState::InProgress)
 	{
 		Nameplates->AddToViewport(-1);

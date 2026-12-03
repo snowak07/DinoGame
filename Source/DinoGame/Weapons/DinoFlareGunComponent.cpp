@@ -1,4 +1,4 @@
-#include "Weapons/DinoFlareGunComponent.h"
+﻿#include "Weapons/DinoFlareGunComponent.h"
 
 #include "DinoCharacter.h"
 #include "DinoGame.h"
@@ -88,6 +88,7 @@ bool UDinoFlareGunComponent::CanFire() const
 	return Shooter
 		&& Shooter->IsStanding()
 		&& !Shooter->IsRestrained()
+		&& !Shooter->IsCarrying()	// hands full with the boat part
 		&& GetCooldownRemaining() <= 0.0f;
 }
 

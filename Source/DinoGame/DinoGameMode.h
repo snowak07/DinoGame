@@ -133,6 +133,29 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dino|Run", meta = (ClampMin = "0.0"))
 	float NightfallScreenSeconds = 5.0f;
 
+	// --- Objective: start the generator, take the boat part to camp ---------------------------
+
+	/** Something about the objective changed (generator, part); works out the stage again. Why is for the log. */
+	void OnObjectiveChanged(const TCHAR* Why);
+
+	/** The part reached a camp: the run is won. Once only. */
+	void DeliverPart(class ADinoBoatPart* Part, class ADinoCamp* Camp);
+
+	/** The DinoObjective console command: status, power, part, win. Returns false with Result as the error. */
+	bool DebugObjective(const FString& Action, class ADinoCharacter* Player, FString& Result);
+
+	/** Played for everyone as a won run fades out. Set it on BP_FirstPersonGameMode. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dino|Run")
+	TObjectPtr<USoundBase> VictorySound;
+
+	/** How long a won run takes to fade to black. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dino|Run", meta = (ClampMin = "0.5"))
+	float WinFadeSeconds = 2.0f;
+
+	/** How long "The boat part is secured" holds before the round-over menu. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dino|Run", meta = (ClampMin = "0.0"))
+	float WinScreenSeconds = 5.0f;
+
 	// --- Run clock: day, night, then the run is lost ------------------------------------------
 
 	/**
@@ -238,6 +261,17 @@ private:
 
 	/** Run seconds per real second right now: the console's dino.Run.TimeScale times the objectives'. */
 	float CurrentRunRate() const;
+
+	/** Picks this round's objective site from those placed in the map, and hides the rest. */
+	void SetUpObjective();
+
+	/** Works out the stage from the site and part, and sends it if it changed. */
+	void RefreshObjectiveStage(const TCHAR* Why);
+
+	/** The win: the ending on every machine; round over follows after WinFadeSeconds + WinScreenSeconds. */
+	void RunWon(const FString& How);
+
+	double WonTime = -1.0;
 
 	FTimerHandle RunClockTimer;
 	float ObjectiveTimeScale = 1.0f;

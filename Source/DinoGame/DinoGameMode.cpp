@@ -11,6 +11,12 @@
 #include "DinoSpectatorPawn.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "AI/DinoAIControllerBase.h"
+#include "Objectives/DinoBoatPart.h"
+#include "Objectives/DinoCamp.h"
+#include "Objectives/DinoObjectiveRules.h"
+#include "Objectives/DinoObjectiveSite.h"
 #include "Sound/SoundBase.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
@@ -451,6 +457,13 @@ bool ADinoGameMode::ReadyToEndMatch_Implementation()
 		return false;
 	}
 
+	// A won run ends with everyone alive, once its ending has been seen.
+	if (WonTime >= 0.0)
+	{
+		const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+		return Now - WonTime >= WinFadeSeconds + WinScreenSeconds;
+	}
+
 	const ADinoGameState* DinoState = GetGameState<ADinoGameState>();
 	if (!DinoState || DinoState->GetAlivePlayerCount() > 0)
 	{
@@ -478,6 +491,153 @@ void ADinoGameMode::HandleMatchHasStarted()
 	LastDeathTime = -1.0;
 
 	StartRunClock();
+	SetUpObjective();
+}
+
+// --- Objective -------------------------------------------------------------------------------
+
+void ADinoGameMode::SetUpObjective()
+{
+	ADinoGameState* DinoState = GetGameState<ADinoGameState>();
+	if (!DinoState)
+	{
+		return;
+	}
+	WonTime = -1.0;
+	DinoState->SetRunResult(EDinoRunResult::None);
+
+	TArray<ADinoObjectiveSite*> Sites;
+	for (TActorIterator<ADinoObjectiveSite> It(GetWorld()); It; ++It)
+	{
+		Sites.Add(*It);
+	}
+	const int32 Chosen = DinoObjectiveRules::PickSite(Sites.Num(), FMath::RandRange(0, FMath::Max(0, Sites.Num() - 1)));
+	for (int32 Index = 0; Index < Sites.Num(); ++Index)
+	{
+		Sites[Index]->SetActive(Index == Chosen);
+	}
+
+	ADinoObjectiveSite* Site = Sites.IsValidIndex(Chosen) ? Sites[Chosen] : nullptr;
+	DinoState->SetObjective(Site, Site ? Site->GetPart() : nullptr);
+	if (Site)
+	{
+		UE_LOG(LogDinoNet, Log, TEXT("Objective: this round's site is %s (%d of %d), at %s."), *Site->GetName(), Chosen + 1, Sites.Num(),
+			*Site->GetActorLocation().ToCompactString());
+	}
+	else
+	{
+		UE_LOG(LogDinoNet, Warning, TEXT("Objective: this map has no objective site (ADinoObjectiveSite), so the run cannot be won."));
+	}
+	RefreshObjectiveStage(TEXT("round start"));
+}
+
+void ADinoGameMode::OnObjectiveChanged(const TCHAR* Why)
+{
+	RefreshObjectiveStage(Why);
+}
+
+void ADinoGameMode::RefreshObjectiveStage(const TCHAR* Why)
+{
+	ADinoGameState* DinoState = GetGameState<ADinoGameState>();
+	if (!DinoState)
+	{
+		return;
+	}
+	const ADinoObjectiveSite* Site = DinoState->GetObjectiveSite();
+	const ADinoBoatPart* Part = DinoState->GetObjectivePart();
+	const EDinoObjectiveStage Stage = DinoObjectiveRules::StageFor(Site != nullptr, Site && Site->IsRunning(),
+		!Part || Part->IsLocked(), Part && Part->GetCarrier() != nullptr, Part && Part->IsDelivered());
+	if (Stage != DinoState->GetObjectiveStage())
+	{
+		UE_LOG(LogDinoNet, Log, TEXT("Objective: %s -> %s (%s)."), *UEnum::GetDisplayValueAsText(DinoState->GetObjectiveStage()).ToString(),
+			*UEnum::GetDisplayValueAsText(Stage).ToString(), Why);
+		DinoState->SetObjectiveStage(Stage);
+	}
+}
+
+void ADinoGameMode::DeliverPart(ADinoBoatPart* Part, ADinoCamp* Camp)
+{
+	ADinoGameState* DinoState = GetGameState<ADinoGameState>();
+	if (!Part || !DinoState || !IsMatchInProgress() || DinoState->GetRunResult() != EDinoRunResult::None)
+	{
+		return;
+	}
+	const FString By = Part->GetCarrier() ? Part->GetCarrier()->GetName() : FString(TEXT("nobody - it was dropped there"));
+	Part->MarkDelivered();
+	RefreshObjectiveStage(TEXT("the part reached camp"));
+	RunWon(FString::Printf(TEXT("the boat part reached %s, carried by %s"), *GetNameSafe(Camp), *By));
+}
+
+void ADinoGameMode::RunWon(const FString& How)
+{
+	ADinoGameState* DinoState = GetGameState<ADinoGameState>();
+	if (!DinoState)
+	{
+		return;
+	}
+	DinoState->SetRunResult(EDinoRunResult::Won);
+	WonTime = GetWorld()->GetTimeSeconds();
+
+	// The day stops where it is: no nightfall after a win.
+	SetObjectiveTimeScale(0.0f, TEXT("the run is won"));
+
+	// And the dinosaurs stop where they are. A raptor mid-pounce at the moment of winning once
+	// pinned, downed and killed the winner behind the victory screen.
+	for (TActorIterator<ADinoAIControllerBase> It(GetWorld()); It; ++It)
+	{
+		It->StandDown(TEXT("the run is won"));
+	}
+	DinoState->MulticastRunWon(VictorySound, WinFadeSeconds);
+	UE_LOG(LogDinoNet, Log, TEXT("Run won: %s. Round over in %.1f s."), *How, WinFadeSeconds + WinScreenSeconds);
+}
+
+bool ADinoGameMode::DebugObjective(const FString& Action, ADinoCharacter* Player, FString& Result)
+{
+	ADinoGameState* DinoState = GetGameState<ADinoGameState>();
+	ADinoObjectiveSite* Site = DinoState ? DinoState->GetObjectiveSite() : nullptr;
+	ADinoBoatPart* Part = DinoState ? DinoState->GetObjectivePart() : nullptr;
+	if (!IsMatchInProgress())
+	{
+		Result = TEXT("Only during a round.");
+		return false;
+	}
+	if (!Site || !Part)
+	{
+		Result = TEXT("This map has no objective site.");
+		return false;
+	}
+
+	if (Action.Equals(TEXT("power"), ESearchCase::IgnoreCase))
+	{
+		Site->StartGenerator(Player);
+	}
+	else if (Action.Equals(TEXT("part"), ESearchCase::IgnoreCase))
+	{
+		if (!Player || !Site->IsRunning())
+		{
+			Result = TEXT("Start the generator first (DinoObjective power), and be in a body.");
+			return false;
+		}
+		Site->EndAlarm(TEXT("DinoObjective part"));	// skips the wait
+		if (Part->GetCarrier())
+		{
+			Part->Drop(TEXT("DinoObjective part"));
+		}
+		Part->PickUp(*Player);
+	}
+	else if (Action.Equals(TEXT("win"), ESearchCase::IgnoreCase))
+	{
+		DeliverPart(Part, nullptr);
+	}
+	else if (!Action.Equals(TEXT("status"), ESearchCase::IgnoreCase))
+	{
+		Result = FString::Printf(TEXT("Unknown \"%s\". Try: status, power, part, win."), *Action);
+		return false;
+	}
+
+	Result = FString::Printf(TEXT("Objective: %s. %s; part %s."), *UEnum::GetDisplayValueAsText(DinoState->GetObjectiveStage()).ToString(),
+		*Site->DescribeState(), *Part->DescribeState());
+	return true;
 }
 
 // --- Run clock -------------------------------------------------------------------------------
@@ -546,7 +706,9 @@ void ADinoGameMode::UpdateRunClock()
 		LastRunPhase = Phase;
 	}
 
-	if (Phase == DinoDayNightRules::EPhase::Over && IsMatchInProgress() && !bNightfallDone)
+	// A won run is over; the night no longer matters.
+	const bool bStillOut = DinoState->GetRunResult() == EDinoRunResult::None;
+	if (Phase == DinoDayNightRules::EPhase::Over && IsMatchInProgress() && !bNightfallDone && bStillOut)
 	{
 		Nightfall();
 	}
@@ -557,6 +719,10 @@ void ADinoGameMode::Nightfall()
 	bNightfallDone = true;
 
 	ADinoGameState* DinoState = GetGameState<ADinoGameState>();
+	if (DinoState)
+	{
+		DinoState->SetRunResult(EDinoRunResult::Lost);
+	}
 	const float RoarDuration = NightfallRoar ? NightfallRoar->GetDuration() : 0.0f;
 	const float Seconds = DinoDayNightRules::NightfallSeconds(RoarDuration, NightfallFallbackSeconds);
 

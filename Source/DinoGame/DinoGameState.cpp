@@ -4,6 +4,9 @@
 #include "Camera/PlayerCameraManager.h"
 #include "DinoGame.h"
 #include "DinoPlayerController.h"
+#include "Objectives/DinoBoatPart.h"
+#include "Objectives/DinoObjectiveSite.h"
+#include "UI/DinoEndScreen.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
@@ -16,32 +19,77 @@ void ADinoGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 
 	DOREPLIFETIME(ADinoGameState, JoinCode);
 	DOREPLIFETIME(ADinoGameState, RunClock);
+	DOREPLIFETIME(ADinoGameState, ObjectiveStage);
+	DOREPLIFETIME(ADinoGameState, RunResult);
+	DOREPLIFETIME(ADinoGameState, ObjectiveSite);
+	DOREPLIFETIME(ADinoGameState, ObjectivePart);
 }
 
 void ADinoGameState::MulticastNightfall_Implementation(USoundBase* Roar, float Seconds)
 {
-	if (Roar)
+	UE_LOG(LogDinoGame, Log, TEXT("Nightfall: %s, fading to black over %.1f s."), Roar ? *Roar->GetName() : TEXT("no roar set"), Seconds);
+	PlayEnding(Roar, Seconds, UDinoEndScreen::NightfallMessage, UDinoEndScreen::NightfallColour);
+}
+
+void ADinoGameState::MulticastRunWon_Implementation(USoundBase* Sound, float Seconds)
+{
+	UE_LOG(LogDinoGame, Log, TEXT("Run won: %s, fading to black over %.1f s."), Sound ? *Sound->GetName() : TEXT("no victory sound set"), Seconds);
+	PlayEnding(Sound, Seconds, UDinoEndScreen::WonMessage, UDinoEndScreen::WonColour);
+}
+
+void ADinoGameState::PlayEnding(USoundBase* Sound, float Seconds, const FString& Message, const FLinearColor& Colour)
+{
+	if (Sound)
 	{
-		UGameplayStatics::PlaySound2D(this, Roar);
+		UGameplayStatics::PlaySound2D(this, Sound);
 	}
 
-	// Held at black when done: the deaths, spectating and the round-over menu follow behind it.
-	// A seamless restart keeps the camera manager, so the next round's start clears it
+	// Held at black when done: whatever follows - deaths, spectating, the round-over menu - happens
+	// behind it. A seamless restart keeps the camera manager, so the next round's start clears it
 	// (ADinoPlayerController), or the new round would begin in the dark.
 	APlayerController* Local = UGameplayStatics::GetPlayerController(this, 0);
 	if (Local && Local->IsLocalController() && Local->PlayerCameraManager)
 	{
 		Local->PlayerCameraManager->StartCameraFade(0.0f, 1.0f, Seconds, FLinearColor::Black, false, true);
 	}
+	else
+	{
+		UE_LOG(LogDinoGame, Warning, TEXT("Ending: no local camera to fade."));
+	}
 
 	// Then the end screen, as the fade reaches black.
 	if (ADinoPlayerController* Dino = Cast<ADinoPlayerController>(Local))
 	{
-		Dino->ShowNightfallScreen(Seconds);
+		Dino->ShowEndScreen(Seconds, Message, Colour);
 	}
+}
 
-	UE_LOG(LogDinoGame, Log, TEXT("Nightfall: %s, fading to black over %.1f s%s."), Roar ? *Roar->GetName() : TEXT("no roar set"),
-		Seconds, Local && Local->PlayerCameraManager ? TEXT("") : TEXT(" - but no local camera to fade"));
+void ADinoGameState::SetObjective(ADinoObjectiveSite* Site, ADinoBoatPart* Part)
+{
+	if (HasAuthority())
+	{
+		ObjectiveSite = Site;
+		ObjectivePart = Part;
+		ForceNetUpdate();
+	}
+}
+
+void ADinoGameState::SetObjectiveStage(EDinoObjectiveStage Stage)
+{
+	if (HasAuthority())
+	{
+		ObjectiveStage = Stage;
+		ForceNetUpdate();
+	}
+}
+
+void ADinoGameState::SetRunResult(EDinoRunResult Result)
+{
+	if (HasAuthority())
+	{
+		RunResult = Result;
+		ForceNetUpdate();
+	}
 }
 
 void ADinoGameState::SetRunClock(const FDinoRunClock& NewClock)

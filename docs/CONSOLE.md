@@ -30,6 +30,7 @@ counts as the host. With several PIE players, use the server's window.
 | `DinoHitDino [damage]` | yes | Hit the nearest living creature. Damage defaults to 25 |
 | `DinoCreatureSound <sound>` | yes | The nearest creature makes one of its sounds, heard on every machine: `idle`, `curious`, `alert`, `lost`, `sniff`, `windup`, `pounce`, `catch`, `hurt`, `death`, `footstep`. Partial names work. An unknown name lists which of its slots are filled |
 | `DinoTime <minutes>` | yes | Jump the run clock to that many minutes into the round, e.g. `DinoTime 4.9` for just before sunset. Only during a round |
+| `DinoObjective <action>` | yes | The run's objective, for testing: `status` says where it is, `power` starts the generator as if you held E, `part` ends the alarm and puts the boat part in your hands (generator first), `win` delivers it to camp |
 | `DinoDown` | yes | Put yourself down, as a raptor's bite would. Needs a second player still standing: alone, nobody is left to revive you, so you bleed out at once and the round ends |
 | `DinoRevive` | yes | Stand yourself back up from down, as a teammate's revive would |
 | `DinoVisionTest [on\|off]` | yes | Freeze every creature and show, moment to moment, whether it can see you. No argument toggles |
@@ -92,6 +93,12 @@ Draws on the host whether or not debug draw is on.
 | `dino.DayNight.FullDarkHeight -10` | Sun height (degrees) at which it is fully dark. This machine |
 | `dino.DayNight.MoonLux 0.5` | Moonlight at full dark. Raise it if night is unplayably dark, lower it for dread. This machine |
 | `dino.DayNight.NightMinEV100 -1` | At full dark, the darkest scene the eye adjusts to. Higher keeps night darker. This machine |
+| `dino.Objective.GeneratorSeconds 6` | Seconds E must be held to start the generator. Let go and it starts over. Host |
+| `dino.Objective.AlarmSeconds 45` | Seconds the generator's alarm sounds once started; the boat part is released when it stops. Host |
+| `dino.Objective.AlarmRange 4000` | How far (cm) each pulse of the alarm carries to creatures in the open; less through walls. Host |
+| `dino.Objective.AlarmPulseSeconds 2` | Seconds between the alarm's pulses of noise to creatures. Host |
+| `dino.Objective.CarrySpeed 0.7` | Carrier's speed as a share of normal. Set it on the host *and* each player, or the carrier stutters |
+| `dino.Interact.Range 250` | How far (cm) a player can reach to use something with E |
 | `dino.Noise.Debug 1` | Draw how far voices carry (also on with `DinoAI.DebugDraw`). See below |
 
 The `dino.Noise.*` values are read live, so they can be tuned mid-session from the console.

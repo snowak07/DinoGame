@@ -431,11 +431,46 @@ minutes, `dino.Run.*`). The rules are `DinoDayNightRules` (unit tested).
 - **The fade is held at black, and a seamless restart keeps the camera manager**
   (`APlayerController::GetSeamlessTravelActorList`), so `ADinoPlayerController` lifts it when the
   lobby or the next round begins. Without that the next round starts in the dark.
-- **Then the end screen** (`UDinoNightfallScreen`): black, "The Dinosaurs have overwhelmed you" in
+- **Then the end screen** (`UDinoEndScreen`, shared with winning): black, "The Dinosaurs have overwhelmed you" in
   red, fading in as the fade reaches black. Round over waits `NightfallScreenSeconds` (5) after
   those deaths rather than the usual `SpectateDelay`, so it can be read (`RoundOverDelay`). Taken
   down when the round-over menu opens, or with the fade when a lobby or round begins.
 - Announcements (sunset, nightfall) are made by each machine from the clock, not sent.
+
+### Objective: the generator and the boat part
+
+The first retrieval step (GDD): a boat part locked behind a generator. Start the generator (hold
+E) and an alarm sounds that draws the dinos; the part is released only when the alarm stops
+(`EndAlarm`), so the party has to sit it out. Carry the part to camp to win.
+Code in `Objectives/`; the rules are `DinoObjectiveRules` (unit tested), tuning `dino.Objective.*`.
+
+- **Three placeable actors.** `ADinoObjectiveSite` (generator + where the part waits; place 3-4,
+  the host picks one at random each round in `ADinoGameMode::SetUpObjective` and hides the rest),
+  `ADinoBoatPart` (spawned by the chosen site) and `ADinoCamp` (a box: the part inside it, carried
+  or dropped, wins). All work as placed, with engine shapes as placeholders.
+- **E is one key for both**: a downed teammate in front is revived; otherwise `UDinoUseComponent`
+  ("Use" on every character) uses what the player looks at (`IDinoUsable`). Carrying, E drops it.
+  The player's own machine traces for the prompt; the host checks reach, standing and the target's
+  own `CanBeUsedBy` again, every tick of a hold, and logs why a hold stops, as revives do.
+- **Carrying**: the host attaches the part to the carrier's capsule; the engine's attachment
+  replication moves it on every machine. Slower (`CarrySpeed`, applied on the host and the
+  carrier's machine alike from the replicated `Carried`, or movement correction drags them back),
+  no flare gun, no reviving. Going down, dying or leaving drops it at their feet.
+- **Holding E on the generator cranks it**: `IDinoUsable::OnUseBegan` / `OnUseEnded` (host) set
+  the site's replicated `bCranking`, which plays the looping `CrankSound` on every machine until
+  the hold ends or the generator starts. Counted, so one of two players letting go does not stop it.
+- **The alarm needs a player to blame**, as every noise does (Investigate needs a target): whoever
+  started it, or the nearest living player once they are gone.
+- **Stage** (`EDinoObjectiveStage`) and **result** (`EDinoRunResult`) are the host's, replicated on
+  `ADinoGameState`; `UDinoObjectiveOverlay` shows the line and the use prompt from them. A win
+  freezes the clock, fades out with "The boat part is secured" (`UDinoEndScreen`, shared with
+  nightfall) and round over follows after `WinFadeSeconds + WinScreenSeconds`, everyone alive.
+- **Once the run is decided, nothing more happens to anyone.** A win stands every creature down
+  (`ADinoAIControllerBase::StandDown`: attack cancelled, pins released, StateTree stopped, senses
+  ignored until the map reloads), and players take no damage once `RunResult` is set
+  (`DinoObjectiveRules::TakesDamage`). A raptor mid-windup as the part reached camp once pounced,
+  downed and killed the winner behind the victory screen.
+- The self-check `Objective` fails a map with no site or no camp, since it cannot be won.
 
 ---
 

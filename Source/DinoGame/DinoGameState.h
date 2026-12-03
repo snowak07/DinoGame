@@ -4,6 +4,7 @@
 #include "GameFramework/GameState.h"
 #include "DinoPlayerState.h"
 #include "World/DinoRunClock.h"
+#include "Objectives/DinoObjectiveTypes.h"
 
 class USoundBase;
 #include "DinoGameState.generated.h"
@@ -102,10 +103,47 @@ public:
 	UFUNCTION(NetMulticast, Reliable)
 	void MulticastNightfall(USoundBase* Roar, float Seconds);
 
+	/**
+	 * The end of a won run, on every machine: the victory sound (may be null) and the screen fading
+	 * to black over Seconds, then "The boat part is secured". Nobody dies; round over follows
+	 * (ADinoGameMode::ReadyToEndMatch).
+	 */
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastRunWon(USoundBase* Sound, float Seconds);
+
+	// --- Objective -------------------------------------------------------------------------
+	// Decided by the host's game mode, read by every machine's screen and the self-check.
+
+	EDinoObjectiveStage GetObjectiveStage() const { return ObjectiveStage; }
+	EDinoRunResult GetRunResult() const { return RunResult; }
+	class ADinoObjectiveSite* GetObjectiveSite() const { return ObjectiveSite; }
+	class ADinoBoatPart* GetObjectivePart() const { return ObjectivePart; }
+
+	/** Server only, each sent at once. */
+	void SetObjective(class ADinoObjectiveSite* Site, class ADinoBoatPart* Part);
+	void SetObjectiveStage(EDinoObjectiveStage Stage);
+	void SetRunResult(EDinoRunResult Result);
+
 protected:
 	UPROPERTY(Replicated)
 	FString JoinCode;
 
 	UPROPERTY(Replicated)
 	FDinoRunClock RunClock;
+
+	UPROPERTY(Replicated)
+	EDinoObjectiveStage ObjectiveStage = EDinoObjectiveStage::None;
+
+	UPROPERTY(Replicated)
+	EDinoRunResult RunResult = EDinoRunResult::None;
+
+	UPROPERTY(Replicated)
+	TObjectPtr<class ADinoObjectiveSite> ObjectiveSite;
+
+	UPROPERTY(Replicated)
+	TObjectPtr<class ADinoBoatPart> ObjectivePart;
+
+private:
+	/** Fade to black over Seconds with Sound, then the end screen. Both endings, on this machine. */
+	void PlayEnding(USoundBase* Sound, float Seconds, const FString& Message, const FLinearColor& Colour);
 };

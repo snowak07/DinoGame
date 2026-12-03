@@ -30,6 +30,11 @@
 #include "GameFramework/GameMode.h"
 #include "UI/DinoNameplates.h"
 #include "World/DinoDayNightSubsystem.h"
+#include "Objectives/DinoBoatPart.h"
+#include "Objectives/DinoCamp.h"
+#include "Objectives/DinoObjectiveRules.h"
+#include "Objectives/DinoObjectiveSite.h"
+#include "UI/DinoObjectiveOverlay.h"
 
 namespace
 {
@@ -701,6 +706,50 @@ namespace
 		Add(Out, bSunRight, TEXT("Day/night"), FString::Printf(TEXT("%s; %s"), *Time, *DayNight->DescribeLight()));
 	}
 
+	/**
+	 * The run's objective: the map has sites and a camp to win with, the stage this machine has
+	 * agrees with the facts it can see (DinoObjectiveRules::StageFor), and where the part is.
+	 */
+	void CheckObjective(TArray<FResult>& Out, UWorld& World, const ADinoGameState& GameState, const APlayerController& Local)
+	{
+		if (GameState.GetMatchState() != MatchState::InProgress)
+		{
+			return;
+		}
+		int32 Sites = 0, Camps = 0;
+		for (TActorIterator<ADinoObjectiveSite> It(&World); It; ++It)
+		{
+			++Sites;
+		}
+		for (TActorIterator<ADinoCamp> It(&World); It; ++It)
+		{
+			++Camps;
+		}
+		if (Sites == 0 || Camps == 0)
+		{
+			Add(Out, false, TEXT("Objective"), FString::Printf(TEXT("this map has %d objective site(s) and %d camp(s) - it needs at least one of each to be won"), Sites, Camps));
+			return;
+		}
+
+		const ADinoObjectiveSite* Site = GameState.GetObjectiveSite();
+		const ADinoBoatPart* Part = GameState.GetObjectivePart();
+		if (!Site || !Part)
+		{
+			// The site and part replicate in on their own schedule; a client can be a moment behind.
+			Skip(Out, TEXT("Objective"), TEXT("this round's site or part has not arrived on this machine yet"));
+			return;
+		}
+		const EDinoObjectiveStage Expected = DinoObjectiveRules::StageFor(true, Site->IsRunning(), Part->IsLocked(), Part->GetCarrier() != nullptr, Part->IsDelivered());
+		const EDinoObjectiveStage Shown = GameState.GetObjectiveStage();
+		const ADinoPlayerController* Dino = Cast<ADinoPlayerController>(&Local);
+		const UDinoObjectiveOverlay* Overlay = Dino ? Dino->GetObjectiveOverlay() : nullptr;
+		Add(Out, Expected == Shown, TEXT("Objective"), FString::Printf(TEXT("stage %s%s; %s of %d; part %s; %d camp(s); on screen \"%s\""),
+			*UEnum::GetDisplayValueAsText(Shown).ToString(),
+			Expected == Shown ? TEXT("") : *FString::Printf(TEXT(" but the facts say %s"), *UEnum::GetDisplayValueAsText(Expected).ToString()),
+			*Site->DescribeState(), Sites, *Part->DescribeState(), Camps,
+			Overlay ? *Overlay->GetObjectiveText() : TEXT("(no overlay)")));
+	}
+
 	/** This player is either in a living body or watching through a spectator camera. */
 	void CheckMyView(TArray<FResult>& Out, const ADinoGameState& GameState, const APlayerController& Local)
 	{
@@ -750,6 +799,7 @@ TArray<DinoSelfCheck::FResult> DinoSelfCheck::Run(APlayerController* LocalContro
 	CheckMyView(Results, *GameState, *LocalController);
 	CheckNameplates(Results, *GameState, *LocalController);
 	CheckDayNight(Results, *World, *GameState);
+	CheckObjective(Results, *World, *GameState, *LocalController);
 	CheckBodyPoses(Results, *World);
 	if (bHost)
 	{

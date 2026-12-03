@@ -147,6 +147,12 @@ public:
 	 */
 	ADinoCharacter* FindReviveTarget() const;
 
+	/** Their hands: what they use (E) and carry. */
+	class UDinoUseComponent* GetUse() const { return Use; }
+
+	/** Carrying the boat part. Slower, no flare gun, no reviving. */
+	bool IsCarrying() const;
+
 	/** Revive key held: start reviving Target. The server checks everything again, every tick. */
 	UFUNCTION(Server, Reliable)
 	void ServerBeginRevive(ADinoCharacter* Target);
@@ -405,6 +411,10 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> ReviveAction;
+
+	/** Using and carrying things (E). The same key as reviving: a downed teammate in front comes first. */
+	UPROPERTY(VisibleAnywhere, Category = "Dino|Objective")
+	TObjectPtr<class UDinoUseComponent> Use;
 
 	/** The lowered view: eases toward ViewHeight above the floor. Crouching uses it; down uses the pinned pose. */
 	void BeginLoweredView(float ViewHeight);
