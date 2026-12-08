@@ -1,5 +1,9 @@
-#include "AI/DinoLungeAttackComponent.h"
+﻿#include "AI/DinoLungeAttackComponent.h"
 
+#include "AI/DinoNestRules.h"
+#include "AI/DinoNestTuning.h"
+#include "AI/DinoRaptorNest.h"
+#include "Navigation/PathFollowingComponent.h"
 #include "AI/DinoAIControllerBase.h"
 #include "AI/DinoCreature.h"
 #include "Components/CapsuleComponent.h"
@@ -55,6 +59,12 @@ void UDinoLungeAttackComponent::BeginAttack(ADinoCharacter* /*Victim*/)
 
 void UDinoLungeAttackComponent::TickPhase(float DeltaTime)
 {
+	if (Phase == EDinoAttackPhase::Dragging)
+	{
+		TickDrag();
+		return;
+	}
+
 	ADinoCreature* Creature = GetCreature();
 	if (!Creature)
 	{
@@ -287,6 +297,12 @@ void UDinoLungeAttackComponent::LandBite(ADinoCharacter* Victim)
 		World->GetTimerManager().SetTimer(PinTimer, this, &UDinoLungeAttackComponent::ApplyPinDamage,
 			PinDamageInterval, true);
 	}
+
+	// Already down when it landed on them (a player left lying somewhere): straight to the drag.
+	if (Victim->IsDowned())
+	{
+		TryBeginDrag();
+	}
 }
 
 void UDinoLungeAttackComponent::SettleOverVictim(ADinoCharacter* Victim)
@@ -356,11 +372,167 @@ void UDinoLungeAttackComponent::ApplyPinDamage()
 	if (!Victim->IsAlive())
 	{
 		FinishAttack(EDinoAttackOutcome::Killed);
+		return;
 	}
+
+	// Down: no more biting - it takes them home, if it has one to take them to.
+	if (Victim->IsDowned())
+	{
+		TryBeginDrag();
+	}
+}
+
+bool UDinoLungeAttackComponent::TryBeginDrag()
+{
+	ADinoCreature* Creature = GetCreature();
+	ADinoCharacter* Victim = HeldVictim;
+	UWorld* World = GetWorld();
+	if (bDragging || !Creature || !Victim || !World)
+	{
+		return bDragging;
+	}
+
+	float Distance = 0.0f;
+	ADinoRaptorNest* Nest = ADinoRaptorNest::FindNearest(World, Creature->GetActorLocation(), Distance);
+	if (!DinoNestRules::ShouldDrag(Victim->IsDowned(), Nest != nullptr, Distance, DinoNestTuning::MaxDragDistance()))
+	{
+		UE_LOG(LogDinoGame, Log, TEXT("%s keeps %s pinned: %s."), *Creature->GetName(), *Victim->GetName(),
+			Nest ? *FString::Printf(TEXT("its nearest nest is %.0f m away, past %.0f m"), Distance / 100.0f, DinoNestTuning::MaxDragDistance() / 100.0f)
+				: TEXT("there is no nest in this map"));
+		return false;
+	}
+
+	World->GetTimerManager().ClearTimer(PinTimer);
+	StopTimedMove();
+	DragNest = Nest;
+	bDragging = true;
+
+	// The same hold, now a drag: the body lies in its jaws and goes where it goes.
+	Victim->BeginRestraint(Creature, EDinoRestraint::Dragged);
+	UCapsuleComponent* Capsule = Creature->GetCapsuleComponent();
+	const UCapsuleComponent* VictimCapsule = Victim->GetCapsuleComponent();
+	if (Capsule && VictimCapsule)
+	{
+		// Its own movement already ignores the victim (SettleOverVictim); keep it so while carrying.
+		Capsule->IgnoreActorWhenMoving(Victim, true);
+		IgnoredVictim = Victim;
+
+		Victim->AttachToComponent(Capsule, FAttachmentTransformRules::KeepWorldTransform);
+		const float Height = VictimCapsule->GetScaledCapsuleHalfHeight() - Capsule->GetScaledCapsuleHalfHeight();
+		Victim->SetActorRelativeLocation(FVector(DragForwardOffset + Capsule->GetScaledCapsuleRadius(), 0.0f, Height));
+		Victim->SetActorRelativeRotation(FRotator(0.0f, 180.0f, 0.0f));
+	}
+
+	SetPhase(EDinoAttackPhase::Dragging, 0.0f, true);
+	NextDragMoveRequest = 0.0;
+	RequestDragMove();
+
+	UE_LOG(LogDinoGame, Log, TEXT("%s drags %s to its nest %s, %.0f m away."), *Creature->GetName(), *Victim->GetName(),
+		*Nest->GetName(), Distance / 100.0f);
+	return true;
+}
+
+void UDinoLungeAttackComponent::RequestDragMove()
+{
+	ADinoAIControllerBase* AI = GetAIController();
+	const ADinoRaptorNest* Nest = DragNest.Get();
+	if (!AI || !Nest)
+	{
+		return;
+	}
+	NextDragMoveRequest = GetTimeSeconds() + 1.0;
+
+	// A partial path ending off the navmesh if it must, as every move here does: a nest in a spot
+	// it cannot quite stand on still gets as close as it can (ADinoAIControllerBase::ResolveReachablePoint).
+	FAIMoveRequest Request(Nest->GetDropPoint());
+	Request.SetAcceptanceRadius(Nest->GetDropRadius() * 0.5f);
+	Request.SetAllowPartialPath(true);
+	Request.SetRequireNavigableEndLocation(false);
+	Request.SetProjectGoalLocation(true);
+	AI->MoveTo(Request);
+}
+
+void UDinoLungeAttackComponent::TickDrag()
+{
+	const ADinoCreature* Creature = GetCreature();
+	ADinoCharacter* Victim = HeldVictim;
+	ADinoRaptorNest* Nest = DragNest.Get();
+
+	if (!IsValid(Victim) || !Victim->IsAlive())
+	{
+		LetGoOfDraggedVictim(TEXT("they died on the way"));
+		FinishAttack(IsValid(Victim) ? EDinoAttackOutcome::Killed : EDinoAttackOutcome::Cancelled);
+		return;
+	}
+	if (!Creature || !Nest)
+	{
+		LetGoOfDraggedVictim(TEXT("its nest is gone"));
+		FinishAttack(EDinoAttackOutcome::Cancelled);
+		return;
+	}
+
+	const float Distance = FVector::Dist2D(Creature->GetActorLocation(), Nest->GetDropPoint());
+	if (DinoNestRules::HasArrived(Distance, Nest->GetDropRadius()))
+	{
+		if (ADinoAIControllerBase* AI = GetAIController())
+		{
+			AI->StopMovement();
+		}
+		LetGoOfDraggedVictim(TEXT("home"));
+		Nest->AddFood(Victim);
+		FinishAttack(EDinoAttackOutcome::Delivered);
+		return;
+	}
+
+	// Still on its way. A move that ended short (blocked, or a partial path run out) is asked for
+	// again, once a second, rather than standing there with the body.
+	const ADinoAIControllerBase* AI = GetAIController();
+	if (AI && AI->GetMoveStatus() != EPathFollowingStatus::Moving && GetTimeSeconds() >= NextDragMoveRequest)
+	{
+		RequestDragMove();
+	}
+}
+
+void UDinoLungeAttackComponent::LetGoOfDraggedVictim(const TCHAR* Why)
+{
+	if (!bDragging)
+	{
+		return;
+	}
+	bDragging = false;
+	DragNest.Reset();
+
+	ADinoCharacter* Victim = HeldVictim;
+	if (!IsValid(Victim))
+	{
+		return;
+	}
+	Victim->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+
+	// On the ground where they are, upright capsule standing on it, so they lie there rather than
+	// hanging at jaw height. Traced for the ground, ignoring both bodies.
+	if (UWorld* World = GetWorld())
+	{
+		const UCapsuleComponent* VictimCapsule = Victim->GetCapsuleComponent();
+		const float HalfHeight = VictimCapsule ? VictimCapsule->GetScaledCapsuleHalfHeight() : 90.0f;
+		const FVector Start = Victim->GetActorLocation() + FVector(0.0f, 0.0f, HalfHeight);
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(DinoDragDrop), false, Victim);
+		Params.AddIgnoredActor(GetOwner());
+		FHitResult Ground;
+		if (World->LineTraceSingleByChannel(Ground, Start, Start - FVector(0.0f, 0.0f, HalfHeight * 2.0f + 300.0f), ECC_Visibility, Params))
+		{
+			Victim->SetActorLocation(Ground.ImpactPoint + FVector(0.0f, 0.0f, HalfHeight));
+		}
+		Victim->SetActorRotation(FRotator(0.0f, Victim->GetActorRotation().Yaw, 0.0f));
+	}
+	UE_LOG(LogDinoGame, Log, TEXT("%s lets go of %s (%s), at %s."), *GetNameSafe(GetOwner()), *Victim->GetName(), Why,
+		*Victim->GetActorLocation().ToCompactString());
 }
 
 void UDinoLungeAttackComponent::CleanUpAttack()
 {
+	// Shot off, cancelled or stood down mid-drag: the body drops where it is.
+	LetGoOfDraggedVictim(TEXT("the drag was cut short"));
 	StopTimedMove();
 	StopIgnoringVictim();
 

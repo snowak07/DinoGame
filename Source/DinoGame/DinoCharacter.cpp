@@ -1063,8 +1063,9 @@ void ADinoCharacter::ApplyRestraintChange(const FDinoRestraintState& OldRestrain
 			Movement->DisableMovement();
 		}
 
-		// Devoured victims stay upright, in the jaws; the jaw camera will take over there.
-		if (Restraint.Kind == EDinoRestraint::Pinned)
+		// Devoured victims stay upright, in the jaws; the jaw camera will take over there. Pinned and
+		// dragged victims lie on their back.
+		if (Restraint.Kind == EDinoRestraint::Pinned || Restraint.Kind == EDinoRestraint::Dragged)
 		{
 			ApplyPinnedPose();
 		}
@@ -1130,6 +1131,32 @@ void ADinoCharacter::ApplyRestraintChange(const FDinoRestraintState& OldRestrain
 		}
 
 		OnRestraintEnded();
+	}
+
+	// Dragged: their body rides along attached to the raptor (the host attaches it; attachment
+	// replicates to every machine, theirs included). Their movement component is switched off for
+	// it, on every machine: otherwise their own client keeps sending moves from where it thinks
+	// they lie, the host corrects them back, and the body jitters between the two all the way to
+	// the nest. A pin turning into a drag is a change of kind with no change of "restrained", so
+	// this is decided on the kinds alone, apart from the branches above.
+	const bool bWasDragged = OldRestraint.Kind == EDinoRestraint::Dragged;
+	const bool bIsDragged = Restraint.Kind == EDinoRestraint::Dragged;
+	if (bIsDragged != bWasDragged)
+	{
+		if (Movement)
+		{
+			Movement->SetComponentTickEnabled(!bIsDragged);
+		}
+		if (bIsDragged)
+		{
+			ApplyPinnedPose();
+		}
+		UE_LOG(LogDinoGame, Log, TEXT("%s: %s."), *GetName(), bIsDragged ? TEXT("being dragged - body rides with the raptor, movement off")
+			: TEXT("no longer dragged - movement component back on"));
+		if (IsLocallyControlled() && bIsDragged)
+		{
+			DinoScreenLog(TEXT("It's dragging you to its nest! Shoot it to make it drop you."), FColor(220, 50, 50), 6.0f);
+		}
 	}
 }
 

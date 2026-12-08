@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Engine/NetSerialization.h"
@@ -35,7 +35,10 @@ enum class EDinoAttackPhase : uint8
 	Recovery	UMETA(DisplayName = "Recovery"),
 
 	/** Knocked off its attack by a hit. Drops any victim. */
-	Staggered	UMETA(DisplayName = "Staggered")
+	Staggered	UMETA(DisplayName = "Staggered"),
+
+	/** Carrying a downed victim back to its nest (raptors). Ends dropping them there. */
+	Dragging	UMETA(DisplayName = "Dragging")
 };
 
 /** How an attack ended, reported to the controller so it can decide what to do next. */
@@ -52,7 +55,10 @@ enum class EDinoAttackOutcome : uint8
 	Interrupted	UMETA(DisplayName = "Interrupted"),
 
 	/** Stopped from outside - the creature died, lost its controller, or a debug command. */
-	Cancelled	UMETA(DisplayName = "Cancelled")
+	Cancelled	UMETA(DisplayName = "Cancelled"),
+
+	/** Dragged its victim home and left them in its nest. */
+	Delivered	UMETA(DisplayName = "Delivered")
 };
 
 /**
@@ -71,7 +77,10 @@ enum class EDinoRestraint : uint8
 	Devoured	UMETA(DisplayName = "Devoured"),
 
 	/** Under a raptor. Takes damage over time until an ally staggers it off. */
-	Pinned		UMETA(DisplayName = "Pinned")
+	Pinned		UMETA(DisplayName = "Pinned"),
+
+	/** Down, in a raptor's jaws, being dragged to its nest. Shoot it to make it drop them. */
+	Dragged		UMETA(DisplayName = "Dragged")
 };
 
 /**

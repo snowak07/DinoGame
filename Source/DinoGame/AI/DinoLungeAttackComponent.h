@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "AI/DinoAttackComponent.h"
@@ -96,6 +96,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dino|Attack", meta = (ClampMin = "0.0"))
 	float PinSettleDuration = 0.2f;
 
+	/**
+	 * Where a dragged victim rides, relative to the raptor's capsule: ahead of it, in its jaws. The
+	 * height is worked out from the two capsules so the body is on the ground.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dino|Attack|Nest")
+	float DragForwardOffset = 110.0f;
+
 	virtual bool CanTriggerFromAwareness(EDinoAwareness Awareness) const override;
 
 	/** Both the bite that lands the pin and the damage while pinned. */
@@ -115,6 +122,25 @@ private:
 	void TryBite();
 	void LandBite(ADinoCharacter* Victim);
 	void ApplyPinDamage();
+
+	/**
+	 * Once the pinned victim is down: start dragging them to the nearest nest, if there is one in
+	 * reach (DinoNestRules::ShouldDrag). Returns false, and the pin carries on, if not.
+	 */
+	bool TryBeginDrag();
+
+	/** Each tick of the drag: home yet, victim still there, still walking. */
+	void TickDrag();
+
+	/** Takes the dragged body out of the jaws and lays it on the ground where it is. */
+	void LetGoOfDraggedVictim(const TCHAR* Why);
+
+	/** Asks the controller to walk to the nest (again). */
+	void RequestDragMove();
+
+	TWeakObjectPtr<class ADinoRaptorNest> DragNest;
+	bool bDragging = false;
+	double NextDragMoveRequest = 0.0;
 	FVector GetBiteCentre() const;
 
 	/** Stands over the pinned victim, facing their head. */

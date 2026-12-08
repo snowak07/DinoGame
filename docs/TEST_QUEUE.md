@@ -58,6 +58,21 @@ get downed with it - it drops where they fall. Carry it into camp: both see "The
 secured" and round over 7 s later. Both logs: `Objective: ... -> ...` stage lines (host),
 `... carries the boat part: walking 420` on the carrier's machine, `End screen up`.
 
+### Being dragged, on a client
+*Added 2026-12-05.* Only a second machine shows the dragged player's own view through real latency.
+Let a raptor down SOPHIE's player with a nest placed: on SOPHIE, "It's dragging you to its nest!",
+the body moves smoothly with the raptor (no jitter or snapping back), lying on its back, view still
+free to look around. On the host, the body travels in the raptor's jaws the same way. At the nest
+it is left lying; SOPHIE's player stays down and can be revived there. Shoot the raptor mid-drag
+from the host: the body drops where it is on both machines.
+
+### Hosting reaches Lvl_BigMap, packaged
+*Added 2026-12-06.* Forest was renamed `Lvl_BigMap` in the editor; `GameplayMap` and `MapsToCook` now
+name it directly instead of through the old name's redirector. PIE does not read either. After the
+next `.\package.bat`, host from the main menu: the round starts on the map with the terrain, not back
+at the main menu. The log says `LoadMap: ... /Game/FirstPerson/Lvl_BigMap`; a `TickWorldTravel failed`
+means the map was not cooked.
+
 ### A restart while someone is talking
 *Listed by the log checker for several sessions.* Talk continuously, on either machine, while the
 host restarts the round. Neither machine should crash, and voices should work in the new round.
@@ -99,6 +114,18 @@ round-over menu opened`. The host's log says `Night has fallen
 ... timed to the roar` (or `fallback length` if the cue reports no fixed length). Then restart:
 the next round must start in daylight, not black (`Lifting the nightfall fade`), in PIE and
 packaged both - packaged restarts keep the camera.
+
+### Raptor nests, solo
+*Added 2026-12-05.* PIE, after placing a Dino Raptor Nest within 100 m of a raptor. Get bitten down
+(or `DinoDown`, then let a raptor find you): it drags you to the nest at walking pace, you lie there
+down. It then wanders around the nest (within ~20 m) and leaves you alone. Run a second player into
+its sight outside that area: it chases; break line of sight and it walks back toward the nest. Revive the
+downed player in the nest: the nest's rescue sound plays (log `rescued by ... `, `plays its rescue
+sound`). Let the downed player bleed out (or revive them and leave), then let the raptor come back near the
+nest: it gives the nest up and wanders as before. Shoot it mid-drag: the body drops. With no nest
+in range it pins and bites to the death, as before. Logs: `drags ... to its nest`, `lets go of ...
+(home)`, `guards its nest`, `stops guarding ... found the nest empty`; `DinoSelfCheck` lists the
+nests and who guards them.
 
 ### The objective, solo
 *Added 2026-12-02.* PIE, one player, after placing sites and a camp. The objective line reads "Find

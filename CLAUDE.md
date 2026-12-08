@@ -359,6 +359,36 @@ Visibility blocked, Pawn, Camera and Projectile ignored. They must not affect na
 - **The engine cannot be trusted with a trace that starts inside the same bush.** Being in the
   same bush is decided explicitly instead.
 
+### Raptor nests
+
+GDD: a raptor downs a player and drags them off to its nest; teammates have until they bleed out
+to get them back. `ADinoRaptorNest` is placeable (`AI/`); the rules are `DinoNestRules` (unit
+tested). Without a nest in reach (`dino.Nest.MaxDragDistance`) a raptor pins and bites as before.
+
+- **The drag is the pin, carried on** (`UDinoLungeAttackComponent::TryBeginDrag`): once the pinned
+  victim is down, the restraint becomes `Dragged` and the attack phase `Dragging`; the raptor walks
+  to the nearest nest at its normal speed with the body attached in its jaws, and drops it there
+  (`EDinoAttackOutcome::Delivered`). A flare (stagger) during the drag drops the body where it is,
+  as it ends a pin.
+- **The dragged body's movement component is off, on every machine.** It rides by attachment, which
+  replicates to every machine including the victim's own; with movement on, their client keeps
+  sending moves from where it thinks they lie, the host corrects, and the body jitters all the way.
+  A pin becoming a drag changes the kind, not "restrained", so `ApplyRestraintChange` decides the
+  drag on the kinds alone.
+- **Prey in a nest is left alone** by every creature (`IsValidTarget`), and its raptor **keeps to
+  the nest**: the idle wander's territory (`UDinoIdleComponent::SetTerritory`) becomes the nest's
+  `GuardRadius`. It still hunts anyone it sees, beyond the radius too, and wanders back when it
+  loses them. Coming within `SeeInRadius` of an empty nest (prey revived and gone, or dead), it
+  gives it up and hunts anywhere (`CheckGuardedNest`). Until it looks, it assumes its prey is there.
+- **A revive out of a nest is a rescue** (`ADinoGameMode::RevivePlayer` asks `FindNestHolding`
+  before the revive, since standing they are no longer food): the nest plays its `RescueSound` for
+  everyone in earshot (`MulticastRescued`; the nest replicates for this alone).
+- The nest's placeholder is a flat engine cylinder (`NestMesh`). Whatever mesh a Blueprint gives
+  it, `BeginPlay` keeps it collision-free and off the navmesh.
+- Deferred to the director work (managing several dinos and how they act with and against each
+  other): chasing other players off before dragging, and leaving them to another raptor if one is
+  near. Chicks eating the prey are on hold: the bleed-out is already the clock.
+
 ### Creature sounds
 
 `UDinoCreatureSoundComponent` ("Sounds" on every `ADinoCreature`) holds one slot per sound, filled

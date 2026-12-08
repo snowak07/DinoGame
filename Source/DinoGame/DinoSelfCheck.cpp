@@ -30,6 +30,8 @@
 #include "GameFramework/GameMode.h"
 #include "UI/DinoNameplates.h"
 #include "World/DinoDayNightSubsystem.h"
+#include "AI/DinoNestRules.h"
+#include "AI/DinoRaptorNest.h"
 #include "Objectives/DinoBoatPart.h"
 #include "Objectives/DinoCamp.h"
 #include "Objectives/DinoObjectiveRules.h"
@@ -750,6 +752,38 @@ namespace
 			Overlay ? *Overlay->GetObjectiveText() : TEXT("(no overlay)")));
 	}
 
+	/**
+	 * Host: each raptor nest and who guards it. A raptor guarding a nest it is close enough to see
+	 * is empty should already have given it up (DinoNestRules::ShouldStopGuarding).
+	 */
+	void CheckRaptorNests(TArray<FResult>& Out, UWorld& World)
+	{
+		TArray<FString> Lines;
+		bool bAllRight = true;
+		for (TActorIterator<ADinoRaptorNest> It(&World); It; ++It)
+		{
+			Lines.Add(It->DescribeState());
+		}
+		if (Lines.IsEmpty())
+		{
+			return;	// nests are optional: without one, raptors pin and bite as before
+		}
+		for (TActorIterator<ADinoAIControllerBase> It(&World); It; ++It)
+		{
+			const ADinoRaptorNest* Nest = It->GetGuardedNest();
+			const APawn* Self = It->GetPawn();
+			if (!Nest || !Self)
+			{
+				continue;
+			}
+			const bool bShouldHaveLeft = DinoNestRules::ShouldStopGuarding(FVector::Dist2D(Self->GetActorLocation(), Nest->GetDropPoint()),
+				Nest->GetSeeInRadius(), Nest->HasFood());
+			bAllRight &= !bShouldHaveLeft;
+			Lines.Add(FString::Printf(TEXT("%s guards %s%s"), *Self->GetName(), *Nest->GetName(), bShouldHaveLeft ? TEXT(" BUT it is empty and in view") : TEXT("")));
+		}
+		Add(Out, bAllRight, TEXT("Raptor nests"), FString::Join(Lines, TEXT("; ")));
+	}
+
 	/** This player is either in a living body or watching through a spectator camera. */
 	void CheckMyView(TArray<FResult>& Out, const ADinoGameState& GameState, const APlayerController& Local)
 	{
@@ -807,6 +841,7 @@ TArray<DinoSelfCheck::FResult> DinoSelfCheck::Run(APlayerController* LocalContro
 		CheckRoundState(Results, *World, *GameState);
 		CheckCreatureTargets(Results, *World);
 		CheckRestraints(Results, *World);
+		CheckRaptorNests(Results, *World);
 		CheckBushes(Results, *World);
 	}
 

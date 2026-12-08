@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
@@ -48,6 +48,14 @@ public:
 
 	/** One line for the debug label: walking or pausing, and how far or how long. */
 	FString DescribeIdle() const;
+
+	/**
+	 * Wander around Center within Radius instead of its usual home - a raptor keeping to its nest
+	 * (ADinoAIControllerBase). Until ClearTerritory. A creature outside it walks back first.
+	 */
+	void SetTerritory(const FVector& Center, float Radius);
+	void ClearTerritory();
+	bool HasTerritory() const { return bHasTerritory; }
 
 	/** Home, the wander radius around it, and where it is walking to. Host only. */
 	void DrawDebug(const UWorld* World, float Lifetime) const;
@@ -137,6 +145,10 @@ private:
 
 	bool bHasHome = false;
 	FVector Home = FVector::ZeroVector;
+
+	bool bHasTerritory = false;
+	FVector TerritoryCenter = FVector::ZeroVector;
+	float TerritoryRadius = 0.0f;
 
 	FVector Destination = FVector::ZeroVector;
 	double WalkGivesUpAt = 0.0;

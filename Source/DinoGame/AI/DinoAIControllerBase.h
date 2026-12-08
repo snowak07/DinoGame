@@ -297,6 +297,9 @@ public:
 
 	bool HasStoodDown() const { return bStoodDown; }
 
+	/** The nest it keeps to while it has prey there, or null when it hunts anywhere. */
+	class ADinoRaptorNest* GetGuardedNest() const { return GuardedNest.Get(); }
+
 	bool IsInVisionTest() const { return bVisionTest; }
 
 	/**
@@ -774,6 +777,19 @@ private:
 
 	/** The run is over (StandDown): it does nothing more this map. */
 	bool bStoodDown = false;
+
+	/**
+	 * With prey in a nest it keeps to the area around it (the idle wander's territory): it still
+	 * hunts anyone it sees, beyond it too, and wanders home when it loses them. Coming close enough
+	 * to see into the nest and finding it empty, it gives the nest up (DinoNestRules).
+	 */
+	TWeakObjectPtr<class ADinoRaptorNest> GuardedNest;
+
+	void StartGuarding(class ADinoRaptorNest* Nest);
+	void StopGuarding(const TCHAR* Why);
+
+	/** Each combat tick while guarding: has it seen its nest is empty? */
+	void CheckGuardedNest();
 
 	void OnSearchQueryFinished(TSharedPtr<FEnvQueryResult> Result);
 

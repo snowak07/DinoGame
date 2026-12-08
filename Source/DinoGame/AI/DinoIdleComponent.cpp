@@ -1,4 +1,6 @@
-#include "AI/DinoIdleComponent.h"
+﻿#include "AI/DinoIdleComponent.h"
+
+#include "DinoGame.h"
 
 #include "AIController.h"
 #include "AI/DinoAIControllerBase.h"
@@ -204,6 +206,15 @@ bool UDinoIdleComponent::PickDestination(FVector& OutDestination) const
 	// level change - and every walk fails, so after a few it wanders where it stands instead.
 	const bool bFromHome = bStayNearHome && bHasHome && FailedWalks < FailedWalksBeforeWanderingLocally;
 	FVector Origin = bFromHome ? Home : Here;
+	float Radius = WanderRadius;
+
+	// Keeping to a territory (a raptor with prey in its nest) overrides home, and the same fallback
+	// applies if it cannot path there.
+	if (bHasTerritory && FailedWalks < FailedWalksBeforeWanderingLocally)
+	{
+		Origin = TerritoryCenter;
+		Radius = TerritoryRadius;
+	}
 
 	// Placed and spawned locations are the capsule centre, above the floor. Projected first so
 	// a tall creature's home is still found on the navmesh beneath it.
@@ -219,7 +230,7 @@ bool UDinoIdleComponent::PickDestination(FVector& OutDestination) const
 	for (int32 Attempt = 0; Attempt < 10; ++Attempt)
 	{
 		FNavLocation Candidate;
-		if (!Nav->GetRandomReachablePointInRadius(Origin, WanderRadius, Candidate, NavData))
+		if (!Nav->GetRandomReachablePointInRadius(Origin, Radius, Candidate, NavData))
 		{
 			continue;
 		}
@@ -335,4 +346,23 @@ void UDinoIdleComponent::AppendSetupCheck(TArray<FString>& OutLines) const
 
 	OutLines.Add(UDinoAttackComponent::CheckLine(PauseMaxSeconds >= PauseMinSeconds && GlanceMaxSeconds >= GlanceMinSeconds,
 		TEXT("idle min/max ranges in order"), TEXT("")));
+}
+
+void UDinoIdleComponent::SetTerritory(const FVector& Center, float Radius)
+{
+	bHasTerritory = true;
+	TerritoryCenter = Center;
+	TerritoryRadius = FMath::Max(100.0f, Radius);
+	FailedWalks = 0;
+	UE_LOG(LogDinoGame, Log, TEXT("%s keeps to a territory: %.0f m around %s."), *GetNameSafe(GetOwner()), TerritoryRadius / 100.0f,
+		*Center.ToCompactString());
+}
+
+void UDinoIdleComponent::ClearTerritory()
+{
+	if (bHasTerritory)
+	{
+		bHasTerritory = false;
+		UE_LOG(LogDinoGame, Log, TEXT("%s no longer keeps to a territory - wandering as usual."), *GetNameSafe(GetOwner()));
+	}
 }

@@ -13,6 +13,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "AI/DinoAIControllerBase.h"
+#include "AI/DinoRaptorNest.h"
 #include "Objectives/DinoBoatPart.h"
 #include "Objectives/DinoCamp.h"
 #include "Objectives/DinoObjectiveRules.h"
@@ -306,9 +307,17 @@ void ADinoGameMode::RevivePlayer(AController* Reviver, AController* Revived)
 		return;
 	}
 
+	// Asked before the revive: once standing they are no longer food anywhere.
+	ADinoRaptorNest* Nest = ADinoRaptorNest::FindNestHolding(GetWorld(), Body);
+
 	// Body first: its own transition logs and restores movement, then the status says so.
 	Body->Revive(DinoDowned::ReviveHealthFraction());
 	RevivedState->SetStatus(EDinoPlayerStatus::Alive);
+
+	if (Nest)
+	{
+		Nest->OnRescued(Body, Reviver);
+	}
 
 	const APlayerState* ReviverState = Reviver ? Reviver->PlayerState : nullptr;
 	UE_LOG(LogDinoNet, Log, TEXT("%s was revived by %s."), *RevivedState->GetPlayerName(),

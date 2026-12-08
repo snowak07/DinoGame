@@ -212,7 +212,7 @@ public:
 	bool IsLyingDown() const { return bPinnedPoseApplied; }
 
 	/** Whether this body should be lying on the ground: pinned or down, and not dead. */
-	bool ShouldLieDown() const { return IsAlive() && (IsDowned() || Restraint.Kind == EDinoRestraint::Pinned); }
+	bool ShouldLieDown() const { return IsAlive() && (IsDowned() || Restraint.Kind == EDinoRestraint::Pinned || Restraint.Kind == EDinoRestraint::Dragged); }
 
 	/**
 	 * Whether the body mesh is actually flat on this machine, measured from the mesh itself rather

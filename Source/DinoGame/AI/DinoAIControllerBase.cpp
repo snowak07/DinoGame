@@ -7,6 +7,8 @@
 #include "AI/DinoAttackComponent.h"
 #include "AI/DinoCreature.h"
 #include "AI/DinoCreatureSoundComponent.h"
+#include "AI/DinoNestRules.h"
+#include "AI/DinoRaptorNest.h"
 #include "AI/DinoIdleComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "DinoCharacter.h"
@@ -213,6 +215,12 @@ bool ADinoAIControllerBase::IsValidTarget(const AActor* Actor) const
 	// Held by someone else. Held by this creature is still a valid target - it is the one being
 	// attacked.
 	if (Player->IsRestrained() && Player->GetRestrainingCreature() != GetPawn())
+	{
+		return false;
+	}
+
+	// Prey lying in a nest is left for the nest - not hunted again where it lies, by anyone.
+	if (ADinoRaptorNest::IsFoodInAnyNest(GetWorld(), Player))
 	{
 		return false;
 	}
@@ -620,6 +628,8 @@ void ADinoAIControllerBase::TickCombat()
 	{
 		return;
 	}
+
+	CheckGuardedNest();
 
 	// Before the attack check, so an attack this tick goes for whoever is now closest.
 	AcquireVisibleWhileNotHunting();
@@ -1316,6 +1326,15 @@ void ADinoAIControllerBase::HandleAttackFinished(EDinoAttackOutcome Outcome)
 		return;
 	}
 
+	// Took its prey home: it keeps to the nest now, and lets the prey lie (IsValidTarget).
+	if (Outcome == EDinoAttackOutcome::Delivered)
+	{
+		float Distance = 0.0f;
+		StartGuarding(ADinoRaptorNest::FindNearest(GetWorld(), GetPawn() ? GetPawn()->GetActorLocation() : FVector::ZeroVector, Distance));
+		DropCurrentTarget(TEXT("left it in its nest"));
+		return;
+	}
+
 	// Shot mid-attack: carry the shot out now, ahead of going back to whoever it was attacking.
 	if (bHasPendingForcedInvestigation)
 	{
@@ -1410,6 +1429,53 @@ void ADinoAIControllerBase::ApplySightConfig()
 	SightConfig->AutoSuccessRangeFromLastSeenLocation = AutoSuccessRangeFromLastSeen;
 	SightConfig->SetMaxAge(MemoryDuration);
 	Perception->ConfigureSense(*SightConfig);
+}
+
+void ADinoAIControllerBase::StartGuarding(ADinoRaptorNest* Nest)
+{
+	if (!Nest)
+	{
+		return;
+	}
+	GuardedNest = Nest;
+	if (Idle)
+	{
+		Idle->SetTerritory(Nest->GetDropPoint(), Nest->GetGuardRadius());
+	}
+	UE_LOG(LogDinoGame, Log, TEXT("%s guards its nest %s now (%s): keeps within %.0f m, hunts anyone it sees."), *GetName(),
+		*Nest->GetName(), *Nest->DescribeState(), Nest->GetGuardRadius() / 100.0f);
+}
+
+void ADinoAIControllerBase::StopGuarding(const TCHAR* Why)
+{
+	if (!GuardedNest.IsValid() && !(Idle && Idle->HasTerritory()))
+	{
+		return;
+	}
+	UE_LOG(LogDinoGame, Log, TEXT("%s stops guarding %s: %s. Hunting anywhere again."), *GetName(), *GetNameSafe(GuardedNest.Get()), Why);
+	GuardedNest.Reset();
+	if (Idle)
+	{
+		Idle->ClearTerritory();
+	}
+}
+
+void ADinoAIControllerBase::CheckGuardedNest()
+{
+	if (!GuardedNest.IsValid())
+	{
+		if (Idle && Idle->HasTerritory())
+		{
+			StopGuarding(TEXT("its nest is gone"));
+		}
+		return;
+	}
+	const APawn* Self = GetPawn();
+	const ADinoRaptorNest* Nest = GuardedNest.Get();
+	if (Self && DinoNestRules::ShouldStopGuarding(FVector::Dist2D(Self->GetActorLocation(), Nest->GetDropPoint()), Nest->GetSeeInRadius(), Nest->HasFood()))
+	{
+		StopGuarding(TEXT("it came back and found the nest empty"));
+	}
 }
 
 void ADinoAIControllerBase::StandDown(const TCHAR* Why)
