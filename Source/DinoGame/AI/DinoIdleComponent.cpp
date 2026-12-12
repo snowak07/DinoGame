@@ -67,7 +67,6 @@ void UDinoIdleComponent::BeginIdle()
 	}
 
 	FailedWalks = 0;
-	SetIdleSpeed(true);
 	StartPause();
 }
 
@@ -79,7 +78,6 @@ void UDinoIdleComponent::EndIdle()
 	}
 
 	Phase = EPhase::Inactive;
-	SetIdleSpeed(false);
 
 	// Only stops path following. Whatever state comes next issues its own move straight after.
 	if (AAIController* AI = GetAIController())
@@ -94,6 +92,18 @@ void UDinoIdleComponent::TickIdle(float DeltaTime)
 	const AAIController* AI = GetAIController();
 	if (!Pawn || !AI || !IsIdling())
 	{
+		return;
+	}
+
+	// Getting back onto its navmesh: no strolls (they cannot start from off it) and no glances (they
+	// turn the body it is walking with). A stroll it was on ends with the walk back, and it pauses.
+	const ADinoAIControllerBase* DinoAI = Cast<ADinoAIControllerBase>(AI);
+	if (DinoAI && DinoAI->IsRecoveringNavmesh())
+	{
+		if (Phase == EPhase::Pausing)
+		{
+			PauseEndsAt = FMath::Max(PauseEndsAt, Now() + RetryPauseSeconds);
+		}
 		return;
 	}
 
@@ -256,27 +266,6 @@ bool UDinoIdleComponent::PickDestination(FVector& OutDestination) const
 	}
 
 	return bFound;
-}
-
-void UDinoIdleComponent::SetIdleSpeed(bool bIdle)
-{
-	const ACharacter* Character = Cast<ACharacter>(GetPawn());
-	UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
-	if (!Movement)
-	{
-		return;
-	}
-
-	if (bIdle && SavedMaxWalkSpeed < 0.0f)
-	{
-		SavedMaxWalkSpeed = Movement->MaxWalkSpeed;
-		Movement->MaxWalkSpeed = SavedMaxWalkSpeed * WalkSpeedMultiplier;
-	}
-	else if (!bIdle && SavedMaxWalkSpeed >= 0.0f)
-	{
-		Movement->MaxWalkSpeed = SavedMaxWalkSpeed;
-		SavedMaxWalkSpeed = -1.0f;
-	}
 }
 
 FString UDinoIdleComponent::DescribeIdle() const

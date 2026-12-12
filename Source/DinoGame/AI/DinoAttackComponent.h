@@ -103,6 +103,13 @@ public:
 	/** Adds PASS/FAIL lines to DinoAICheck. */
 	virtual void AppendSetupCheck(TArray<FString>& OutLines) const;
 
+	/**
+	 * Whether this creature can leap, and how far and fast - used to get back onto its navmesh
+	 * (UDinoNavRecoveryComponent), not to attack. False for a creature that cannot: it walks back
+	 * or not at all. Asked here because the leap is the attack's own arc and tuning.
+	 */
+	virtual bool GetLeapAbility(struct FDinoLeapAbility& Out) const { return false; }
+
 	/** Formats a line the same way ADinoAIControllerBase::RunSetupCheck does. */
 	static FString CheckLine(bool bPass, const FString& Label, const FString& Detail);
 

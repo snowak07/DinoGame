@@ -10,6 +10,7 @@
 #include "AI/DinoNestRules.h"
 #include "AI/DinoRaptorNest.h"
 #include "AI/DinoIdleComponent.h"
+#include "AI/DinoNavRecoveryComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "DinoCharacter.h"
 #include "DinoGame.h"
@@ -17,6 +18,7 @@
 #include "Perception/AISense_Sight.h"
 #include "DrawDebugHelpers.h"
 #include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerState.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Perception/AISenseConfig_Hearing.h"
@@ -27,6 +29,7 @@
 #include "EnvironmentQuery/EnvQueryTypes.h"
 #include "NavigationSystem.h"
 #include "NavigationData.h"
+#include "NavMesh/RecastNavMesh.h"
 #include "NavFilters/NavigationQueryFilter.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "Components/StateTreeAIComponent.h"
@@ -39,6 +42,13 @@ namespace
 	 * enough that an unreachable target costs a few queries a second rather than one a frame.
 	 */
 	constexpr double ChaseRestartInterval = 0.25;
+
+	/** Hunting without moving this far (cm) for this long (s) is worth a line in the log. */
+	constexpr float StalledChaseMoveDistance = 100.0f;
+	constexpr float StalledChaseSeconds = 3.0f;
+
+	/** This close (cm, flat) to where its path ends, a creature is there. */
+	constexpr float AtPathEndDistance = 100.0f;
 
 	/**
 	 * Rejects sentinel and garbage positions.
@@ -96,6 +106,7 @@ ADinoAIControllerBase::ADinoAIControllerBase()
 
 	StateTreeAI = CreateDefaultSubobject<UStateTreeAIComponent>(TEXT("StateTreeAI"));
 	Idle = CreateDefaultSubobject<UDinoIdleComponent>(TEXT("Idle"));
+	NavRecovery = CreateDefaultSubobject<UDinoNavRecoveryComponent>(TEXT("NavRecovery"));
 
 	// Started explicitly in OnPossess instead, so it runs only on the server and only once
 	// there is actually a pawn to act on. Automatic start would fire on clients too, where
@@ -131,6 +142,13 @@ void ADinoAIControllerBase::OnPossess(APawn* InPawn)
 	{
 		UE_LOG(LogDinoGame, Warning, TEXT("%s possessed a pawn without authority; AI will not run."), *GetName());
 		return;
+	}
+
+	// Read before the StateTree starts, and before anything has slowed it.
+	if (const ACharacter* Body = Cast<ACharacter>(InPawn); Body && Body->GetCharacterMovement())
+	{
+		FullMoveSpeed = Body->GetCharacterMovement()->MaxWalkSpeed;
+		RefreshMoveSpeed();
 	}
 
 	if (StateTreeAI)
@@ -187,6 +205,17 @@ void ADinoAIControllerBase::OnUnPossess()
 	}
 
 	GetWorldTimerManager().ClearTimer(CombatTimer);
+	if (NavRecovery)
+	{
+		NavRecovery->Cancel(TEXT("its controller let go of it"));
+	}
+
+	// Handed back at full speed: the next controller reads it as the creature's own.
+	if (const ACharacter* Body = Cast<ACharacter>(GetPawn()); Body && Body->GetCharacterMovement() && FullMoveSpeed > 0.0f)
+	{
+		Body->GetCharacterMovement()->MaxWalkSpeed = FullMoveSpeed;
+	}
+	FullMoveSpeed = -1.0f;
 
 	Super::OnUnPossess();
 }
@@ -546,6 +575,7 @@ void ADinoAIControllerBase::ApplyAwareness(EDinoAwareness NewAwareness)
 	}
 
 	Creature->SetAwareness(NewAwareness);
+	RefreshMoveSpeed();
 
 	// The StateTree drives off this event rather than reading the enum every tick. Sent
 	// after the pawn is updated, so anything the tree reads on entry sees the new value.
@@ -562,6 +592,71 @@ void ADinoAIControllerBase::ApplyAwareness(EDinoAwareness NewAwareness)
 	}
 }
 
+void ADinoAIControllerBase::RefreshMoveSpeed()
+{
+	const ACharacter* Body = Cast<ACharacter>(GetPawn());
+	UCharacterMovementComponent* Movement = Body ? Body->GetCharacterMovement() : nullptr;
+	if (!Movement || FullMoveSpeed <= 0.0f)
+	{
+		return;
+	}
+
+	const float Factor = DinoMoveRules::SpeedFactor(GetAwareness(), Idle ? Idle->GetWalkSpeedMultiplier() : 1.0f, SearchSpeedMultiplier);
+	const float Speed = FullMoveSpeed * Factor;
+	if (FMath::IsNearlyEqual(Movement->MaxWalkSpeed, Speed, 0.1f))
+	{
+		return;
+	}
+
+	Movement->MaxWalkSpeed = Speed;
+	UE_LOG(LogDinoGame, Log, TEXT("%s moves at %.0f cm/s while %s (%.0f%% of its full %.0f)."), *GetNameSafe(Body), Speed,
+		*DinoAwarenessName(GetAwareness()), Factor * 100.0f, FullMoveSpeed);
+}
+
+void ADinoAIControllerBase::LogTuning()
+{
+	FString Slopes;
+	const bool bSlopesOk = CheckSlopes(Slopes);
+	UE_LOG(LogDinoGame, Log, TEXT("%s tuning: hunts at %.0f cm/s, searches at %.0f%%, strolls at %.0f%%; tracks for %.1f s after losing sight, then searches for %.0f s; %s%s; looks %.0f m for a way back onto its navmesh."),
+		*GetNameSafe(GetPawn()), FullMoveSpeed, SearchSpeedMultiplier * 100.0f, (Idle ? Idle->GetWalkSpeedMultiplier() : 1.0f) * 100.0f,
+		HuntPersistenceAfterLosingSight, MemoryDuration, *Slopes, bSlopesOk ? TEXT("") : TEXT(" - WRONG WAY ROUND"),
+		NavRecovery ? NavRecovery->GetSearchRadius() / 100.0f : 0.0f);
+}
+
+bool ADinoAIControllerBase::CheckSlopes(FString& OutDetail) const
+{
+	const ACharacter* Body = Cast<ACharacter>(GetPawn());
+	const UCharacterMovementComponent* Movement = Body ? Body->GetCharacterMovement() : nullptr;
+	const ARecastNavMesh* NavMesh = Cast<ARecastNavMesh>(GetCreatureNavData());
+	if (!Movement || !NavMesh)
+	{
+		OutDetail = TEXT("no navmesh to compare its walkable slope with");
+		return true;
+	}
+
+	const float Walkable = Movement->GetWalkableFloorAngle();
+	const bool bOk = DinoMoveRules::CanWalkItsNavmesh(Walkable, NavMesh->AgentMaxSlope);
+	OutDetail = FString::Printf(TEXT("walks slopes up to %.1f deg, its navmesh (%s) covers up to %.1f%s"), Walkable, *NavMesh->GetName(),
+		NavMesh->AgentMaxSlope, bOk ? TEXT("") : TEXT(": raise Walkable Floor Angle on its Character Movement above that, or lower the navmesh's Agent Max Slope and Build Paths"));
+	return bOk;
+}
+
+bool ADinoAIControllerBase::CheckMoveSpeed(FString& OutDetail) const
+{
+	const ACharacter* Body = Cast<ACharacter>(GetPawn());
+	const UCharacterMovementComponent* Movement = Body ? Body->GetCharacterMovement() : nullptr;
+	if (!Movement || FullMoveSpeed <= 0.0f)
+	{
+		OutDetail = TEXT("no movement component, or its speed was never read");
+		return false;
+	}
+
+	const float Factor = DinoMoveRules::SpeedFactor(GetAwareness(), Idle ? Idle->GetWalkSpeedMultiplier() : 1.0f, SearchSpeedMultiplier);
+	OutDetail = FString::Printf(TEXT("%.0f cm/s while %s, expected %.0f (%.0f%% of its full %.0f)"), Movement->MaxWalkSpeed,
+		*DinoAwarenessName(GetAwareness()), FullMoveSpeed * Factor, Factor * 100.0f, FullMoveSpeed);
+	return FMath::IsNearlyEqual(Movement->MaxWalkSpeed, FullMoveSpeed * Factor, 1.0f);
+}
+
 FString ADinoAIControllerBase::DescribeState() const
 {
 	const ADinoCreature* Creature = Cast<ADinoCreature>(GetPawn());
@@ -573,6 +668,10 @@ FString ADinoAIControllerBase::DescribeState() const
 	if (bChasing)
 	{
 		AttackText = AttackText.IsEmpty() ? DescribeChase() : AttackText + TEXT(" | ") + DescribeChase();
+	}
+	if (IsRecoveringNavmesh())
+	{
+		AttackText = AttackText.IsEmpty() ? NavRecovery->Describe() : AttackText + TEXT(" | ") + NavRecovery->Describe();
 	}
 
 	return FString::Printf(TEXT("%s: %s%s | target=%s | contact=%s | lastKnown=%s | goal=%s%s%s"),
@@ -607,12 +706,26 @@ void ADinoAIControllerBase::TickCombat()
 		return;
 	}
 
+	// Here rather than on possession: the navmesh may not be registered yet then.
+	if (!bTuningLogged)
+	{
+		bTuningLogged = true;
+		LogTuning();
+	}
+
 	// Perception only reports changes, and a player dying in plain sight is not one. Re-checked
 	// here so the readout never shows a creature still "seeing" someone who is no longer there.
 	if (bVisionTest)
 	{
 		RefreshVisionTest();
 		return;
+	}
+
+	// Off its navmesh nothing else can move it, so this comes before anything that decides where to
+	// go. Not while attacking or staggered: the attack moves it, and it is checked when that ends.
+	if (NavRecovery)
+	{
+		NavRecovery->Update(!IsEngagedInAttack());
 	}
 
 	// A target that died or was grabbed by another creature mid-hunt. Mid-attack, leave it to
@@ -637,12 +750,29 @@ void ADinoAIControllerBase::TickCombat()
 	CheckCloseSense();
 	CheckHiddenPlayers();
 
-	if (!AttackComponent)
+	// Mid-leap back onto its navmesh: in the air, nothing to attack from.
+	if (!AttackComponent || (NavRecovery && NavRecovery->IsLeaping()))
 	{
 		return;
 	}
 
 	AttackComponent->TryStartAttack(false);
+}
+
+bool ADinoAIControllerBase::IsRecoveringNavmesh() const
+{
+	return NavRecovery && NavRecovery->IsRecovering();
+}
+
+FPathFollowingRequestResult ADinoAIControllerBase::MoveTo(const FAIMoveRequest& MoveRequest, FNavPathSharedPtr* OutPath)
+{
+	if (IsRecoveringNavmesh() && !NavRecovery->IsIssuingMove())
+	{
+		FPathFollowingRequestResult Refused;
+		Refused.Code = EPathFollowingRequestResult::Failed;
+		return Refused;
+	}
+	return Super::MoveTo(MoveRequest, OutPath);
 }
 
 void ADinoAIControllerBase::ReconsiderTarget()
@@ -1499,6 +1629,10 @@ void ADinoAIControllerBase::StandDown(const TCHAR* Why)
 	GetWorldTimerManager().ClearTimer(LostSightTimer);
 	GetWorldTimerManager().ClearTimer(SearchLegTimer);
 	ClearFocus(EAIFocusPriority::Gameplay);
+	if (NavRecovery)
+	{
+		NavRecovery->Cancel(TEXT("it stood down"));
+	}
 	StopChase();
 	if (Idle)
 	{
@@ -1538,6 +1672,10 @@ void ADinoAIControllerBase::SetVisionTest(bool bEnable)
 	GetWorldTimerManager().ClearTimer(LostSightTimer);
 	GetWorldTimerManager().ClearTimer(SearchLegTimer);
 	ClearFocus(EAIFocusPriority::Gameplay);
+	if (NavRecovery)
+	{
+		NavRecovery->Cancel(TEXT("a vision test began or ended"));
+	}
 	StopChase();
 	if (Idle)
 	{
@@ -1719,6 +1857,21 @@ void ADinoAIControllerBase::MaintainChase(const FAIMoveRequest& Request, bool bF
 
 	bChasing = true;
 
+	// Off its navmesh there is no path to find. It holds the chase while it gets back on, and the
+	// first call after that finds the last move over and issues a new one.
+	if (IsRecoveringNavmesh())
+	{
+		ChaseStall.Reset();
+		return;
+	}
+
+	// Hunting and not moving, whatever the reason: a path it cannot physically walk looks the same in
+	// the log as a chase going well, because nothing about the chase's situation changes.
+	if (GetPawn() && ChaseStall.Update(GetPawn()->GetActorLocation(), Now, StalledChaseMoveDistance, StalledChaseSeconds))
+	{
+		ReportStalledChase();
+	}
+
 	if (!bForceNewMove && !bGoalChanged)
 	{
 		if (!bMoveEnded || Now - LastChaseMoveTime < ChaseRestartInterval)
@@ -1765,22 +1918,43 @@ void ADinoAIControllerBase::MaintainChase(const FAIMoveRequest& Request, bool bF
 	bChasePathPartial = bToClosestPoint || (Result.Code == EPathFollowingRequestResult::RequestSuccessful
 		&& Path.IsValid() && Path->IsPartial());
 
+	const AActor* Goal = Request.GetGoalActor();
+	const FVector PathEnd = bToClosestPoint ? ClosestPoint
+		: (Path.IsValid() && !Path->GetPathPoints().IsEmpty() ? Path->GetPathPoints().Last().Location : FVector::ZeroVector);
+	LastChasePathEnd = bChasePathPartial ? PathEnd : FVector::ZeroVector;
+	const bool bAtPathEnd = bChasePathPartial && FVector::Dist2D(GetNavAgentLocation(), PathEnd) <= AtPathEndDistance;
+
 	// Logged when the chase's situation changes, not every re-issue: the overlay alone showed
 	// "no path" while a raptor stood ten metres away, and nothing in the log said so.
-	const FString Situation = bToClosestPoint ? TEXT("target out of reach; heading for the closest reachable point")
-		: Result.Code == EPathFollowingRequestResult::Failed ? TEXT("NO PATH, not even partial - the creature is off its navmesh")
+	const FString Situation = Result.Code == EPathFollowingRequestResult::Failed ? TEXT("NO PATH, not even partial - the creature is off its navmesh")
+		: bAtPathEnd ? TEXT("target out of reach; already at the closest reachable point")
 		: bChasePathPartial ? TEXT("target out of reach; heading for the closest reachable point")
 		: TEXT("target reachable");
 	if (Situation != LastChaseSituation || bGoalChanged)
 	{
-		const AActor* Goal = Request.GetGoalActor();
-		const FVector PathEnd = bToClosestPoint ? ClosestPoint
-			: (Path.IsValid() && !Path->GetPathPoints().IsEmpty() ? Path->GetPathPoints().Last().Location : FVector::ZeroVector);
 		const float Short = Goal && !PathEnd.IsZero() ? FVector::Dist2D(PathEnd, Goal->GetActorLocation()) / 100.0f : 0.0f;
-		UE_LOG(LogDinoGame, Log, TEXT("%s chase of %s: %s%s."), *GetName(), *GetNameSafe(Goal), *Situation,
-			bChasePathPartial ? *FString::Printf(TEXT(" (stops %.1f m short, at %s)"), Short, *PathEnd.ToCompactString()) : TEXT(""));
+		UE_LOG(LogDinoGame, Log, TEXT("%s chase of %s: %s%s. It is %s."), *GetName(), *GetNameSafe(Goal), *Situation,
+			bChasePathPartial ? *FString::Printf(TEXT(" (stops %.1f m short, at %s)"), Short, *PathEnd.ToCompactString()) : TEXT(""),
+			NavRecovery ? *NavRecovery->DescribeFooting() : TEXT("?"));
 		LastChaseSituation = Situation;
 	}
+}
+
+void ADinoAIControllerBase::ReportStalledChase()
+{
+	const AActor* Goal = ChaseGoal.Get();
+	const APawn* Self = GetPawn();
+	if (!Goal || !Self)
+	{
+		return;
+	}
+
+	UE_LOG(LogDinoGame, Log, TEXT("%s has not moved for %.0f s while hunting %s, %.1f m away at %s (%+.1f m). It is %s. %s%s."),
+		*GetName(), StalledChaseSeconds, *Goal->GetName(), FVector::Dist2D(Self->GetActorLocation(), Goal->GetActorLocation()) / 100.0f,
+		*Goal->GetActorLocation().ToCompactString(), (Goal->GetActorLocation().Z - Self->GetActorLocation().Z) / 100.0f,
+		NavRecovery ? *NavRecovery->DescribeFooting() : TEXT("?"), *DescribeChase(),
+		LastChasePathEnd.IsZero() ? TEXT("") : *FString::Printf(TEXT("; its path ends %.1f m from it, at %s"),
+			FVector::Dist2D(GetNavAgentLocation(), LastChasePathEnd) / 100.0f, *LastChasePathEnd.ToCompactString()));
 }
 
 void ADinoAIControllerBase::StopChase()
@@ -1792,6 +1966,7 @@ void ADinoAIControllerBase::StopChase()
 
 	bChasing = false;
 	ChaseGoal.Reset();
+	ChaseStall.Reset();
 	StopMovement();
 }
 
@@ -1829,6 +2004,11 @@ void ADinoAIControllerBase::HandleCreatureDied()
 	GetWorldTimerManager().ClearTimer(MemoryTimer);
 	GetWorldTimerManager().ClearTimer(LostSightTimer);
 	GetWorldTimerManager().ClearTimer(SearchLegTimer);
+
+	if (NavRecovery)
+	{
+		NavRecovery->Cancel(TEXT("it died"));
+	}
 
 	// Before stopping movement, so the walking speed it restores is not left at a stroll.
 	if (Idle)
@@ -2108,7 +2288,8 @@ bool ADinoAIControllerBase::PickFallbackSearchPoint(FVector& OutPoint) const
 
 void ADinoAIControllerBase::AbandonSearchLeg()
 {
-	if (GetAwareness() != EDinoAwareness::Searching)
+	// The move under way is the walk back onto its navmesh, not a search leg.
+	if (GetAwareness() != EDinoAwareness::Searching || IsRecoveringNavmesh())
 	{
 		return;
 	}
@@ -2277,6 +2458,10 @@ void ADinoAIControllerBase::RunSetupCheck(TArray<FString>& OutLines) const
 			Report(false, TEXT("navmesh agent fits the capsule"), TEXT("no navmesh matched this creature's size"));
 		}
 	}
+
+	FString SlopeDetail;
+	const bool bSlopesOk = CheckSlopes(SlopeDetail);
+	Report(bSlopesOk, TEXT("can walk the slopes its navmesh covers"), SlopeDetail);
 
 	Report(!bAwarenessLocked, TEXT("awareness not debug-locked"),
 		bAwarenessLocked ? TEXT("DinoSetState auto to release") : TEXT(""));

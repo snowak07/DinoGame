@@ -138,6 +138,14 @@ EStateTreeRunStatus FDinoSearchStepTask::EnterState(FStateTreeExecutionContext& 
 		return EStateTreeRunStatus::Failed;
 	}
 
+	// Off its navmesh, no leg can start: held, with no move, until it is back on (Tick), rather than
+	// failing at once - instant legs add up to the search giving itself up.
+	if (Controller->IsRecoveringNavmesh())
+	{
+		InstanceData.MoveToTask = nullptr;
+		return EStateTreeRunStatus::Running;
+	}
+
 	// The last leg walked to a bush: this step checks it, standing still, instead of a leg. No
 	// move is started, so Tick runs the check and the stock move task stays out of it.
 	if (Controller->BeginBushCheckIfArrived())
@@ -219,6 +227,18 @@ EStateTreeRunStatus FDinoSearchStepTask::Tick(FStateTreeExecutionContext& Contex
 		if (Controller->IsCheckingBush())
 		{
 			return Controller->TickBushCheck() ? EStateTreeRunStatus::Running : EStateTreeRunStatus::Succeeded;
+		}
+
+		// Held while it gets back onto its navmesh; a step held from its start (no move of its own)
+		// ends with it, so the next leg starts from the navmesh. One whose move the walk back
+		// replaced has already been told that move ended.
+		if (Controller->IsRecoveringNavmesh())
+		{
+			return EStateTreeRunStatus::Running;
+		}
+		if (!InstanceData.MoveToTask)
+		{
+			return EStateTreeRunStatus::Succeeded;
 		}
 	}
 

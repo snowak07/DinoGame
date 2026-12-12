@@ -73,6 +73,13 @@ next `.\package.bat`, host from the main menu: the round starts on the map with 
 at the main menu. The log says `LoadMap: ... /Game/FirstPerson/Lvl_BigMap`; a `TickWorldTravel failed`
 means the map was not cooked.
 
+### First packaged build on Unreal 5.8.4
+*Added 2026-12-12.* The launcher updated the engine from 5.8.1. Unit tests pass and both targets compile
+on it; cooking, the editor, Steam and voice have not been run. Package, then on two machines: host, join
+by code, talk both ways, unplug and replug a mic, restart the round while someone talks. The voice code
+reaches into the engine's own classes, so voice is the part to watch. Both logs should say
+`Engine Version: 5.8.4`.
+
 ### A restart while someone is talking
 *Listed by the log checker for several sessions.* Talk continuously, on either machine, while the
 host restarts the round. Neither machine should crash, and voices should work in the new round.
@@ -114,6 +121,50 @@ round-over menu opened`. The host's log says `Night has fallen
 ... timed to the roar` (or `fallback length` if the cue reports no fixed length). Then restart:
 the next round must start in daylight, not black (`Lifting the nightfall fade`), in PIE and
 packaged both - packaged restarts keep the camera.
+
+### Aimed pounce, solo
+*Added 2026-12-07.* PIE on Lvl_BigMap, AI debug draw on. Let raptors pounce at you on flat ground,
+from below a rise (up to ~2.5 m higher) and from above down a slope: each lands at your distance and
+height, not a fixed 6 m along its own height. Sidestep during a windup: it still pounces where it
+faced. Stand on something higher than 2.5 m above it, or behind a tall rock: it does not wind up
+(log `holds back from pouncing at ... no room` / `arc blocked`), and the debug draw shows the red
+arcs. Move behind something mid-windup: `balks at pouncing`. Step off a slope as it pounces, so it
+lands lower than aimed: it keeps flying on its arc and lands further down (`pounce ended in the air
+... carrying on`, then `landed N m on`). Every `pounces at` line gives its cost; tell Claude the
+largest `ms` seen. Each `pounces at` line now ends with the landing's slope; note how often it says
+`too steep to stand on`.
+
+### Creature speeds and losing a raptor, solo
+*Added 2026-12-12.* After setting Max Walk Speed on BP_Raptor (690) and BP_TRex (550). PIE on
+Lvl_BigMap, without firing the flare gun. Run from a raptor over open ground: it gains on you, pounces,
+and has to make up the distance after a miss. Break line of sight behind trees or a rise and crouch
+away: it should slow noticeably once it starts searching, and be possible to lose. The opposite matters
+too: running past a tree or turning sharply in the open must *not* drop it into a search (the reason the
+tracking was once 3 s). Logs: `moves at 690 cm/s while Hunting`, `414 ... while Searching`; a `lost sight
+of` followed by `giving up the chase` while you were in plain view is the bad case. `DinoSelfCheck`
+shows `Creature speed` and `Creature slopes` for each, and one `tuning:` line per creature lists the values it runs with. If a raptor stops dead, look for `has not moved for 3 s while hunting`.
+
+### Getting back onto the navmesh, solo
+*Added 2026-12-08.* PIE on Lvl_BigMap, AI debug draw on. Lure a raptor onto steep ground and let it
+pounce down a slope at you, or pounce and miss onto a slope, until a `NO PATH, not even partial` line
+appears (press P in the editor first to see where the navmesh has gaps). Within about half a second
+of the attack ending it should be moving again: walking down or across onto the navmesh (green
+points, cyan line to the one it tries), or leaping up to it if it cannot walk. Then it carries on
+hunting you. Try the middle of a large area with no navmesh too: since 2026-12-12 it looks out to 15 m.
+Logs: `is off its navmesh while ...`, `found N navmesh points within 15 m`, `walks back` or `leaps
+back` (`checked K of N points, T traces, X ms`), `is back on its navmesh ... after N s`. Tell Claude the
+largest `ms` on those lines, and any `is stranded` Error with where it happened. While it
+is getting back, a search it was on should not end early (no `search legs are still failing
+instantly`). `DinoSelfCheck` shows `Creature on navmesh` for each.
+
+### The pounce on a client
+*Added 2026-12-07.* The pounce's arc is our own root motion source, replicated to clients and flown
+there from three values. Multi-client PIE (Play As Listen Server, 2 players) shows it arrives; two
+machines show it through real latency. Watch a raptor pounce at the *other* player, up and down
+slopes, from each machine: the same arc on both, no snapping to a different path partway or at the
+landing, and a carry past the arc's end looks the same on both. A client log with `Unknown
+RootMotionSource` or `NetSerialize` errors means the struct did not reach it. A raptor leaping back
+onto its navmesh flies the same arc, so it should look the same on both machines too.
 
 ### Raptor nests, solo
 *Added 2026-12-05.* PIE, after placing a Dino Raptor Nest within 100 m of a raptor. Get bitten down

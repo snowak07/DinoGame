@@ -2,20 +2,25 @@
 
 #include "CoreMinimal.h"
 #include "AI/DinoAttackComponent.h"
+#include "AI/DinoPounce.h"
 #include "DinoLungeAttackComponent.generated.h"
 
 /**
  * Raptor attack: telegraph, pounce, bite, pin.
  *
  * Windup - stops and turns to face the target. The dodge window.
- * Lunge  - pounces a fixed distance along its facing in a low arc, biting the first valid player
- *          it reaches.
+ * Lunge  - pounces along its facing, as far as the target and onto whatever ground is there -
+ *          up a rise or down a slope (dino.Pounce.MaxClimb / MaxDrop) - biting the first valid
+ *          player it reaches. The arc is swept for obstacles first and raised if blocked; with no
+ *          clear arc it does not pounce (DinoPounce::Plan). Still in the air when the arc ends, it
+ *          carries on with the arc's momentum until it lands.
  * Hit    - the victim is pinned and takes damage over time until an ally staggers the raptor.
  * Miss   - a recovery pause, then a cooldown. The punish window.
  *
  * Dodgeable because the lunge commits to the raptor's *facing* at the end of the windup, not
  * to the target: sidestep during the windup and it lunges where you were. That makes the
- * creature's turn rate the difficulty dial - TurnRateDegreesPerSecond on the creature.
+ * creature's turn rate the difficulty dial - TurnRateDegreesPerSecond on the creature. The target
+ * only sets how far along that facing it aims (its distance projected onto it).
  *
  * The windup, the lunge and the pin can all be interrupted by a stagger, if the creature's
  * vulnerability settings allow staggering at all.
@@ -37,6 +42,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Dino|Attack")
 	float GetMaxReach() const { return LungeDistance + BiteForwardOffset + BiteRadius; }
 
+	/** The pounce's arc, to leap back onto its navmesh (UDinoNavRecoveryComponent). */
+	virtual bool GetLeapAbility(FDinoLeapAbility& Out) const override;
+
 protected:
 	/** How close the target must be, capsule surface to capsule surface, before it lunges. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dino|Attack", meta = (ClampMin = "0.0"))
@@ -46,18 +54,22 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dino|Attack", meta = (ClampMin = "0.0"))
 	float WindupDuration = 0.45f;
 
-	/** How far the pounce carries, along the ground. */
+	/** The longest pounce, along the ground. A target further off is pounced at from here and fallen short of. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dino|Attack", meta = (ClampMin = "0.0"))
 	float LungeDistance = 600.0f;
 
-	/** Seconds in the air. With the distance, sets how fast the pounce is. */
+	/**
+	 * Seconds in the air for a full-length pounce. With LungeDistance it sets the pounce's speed;
+	 * shorter and longer arcs take their length at that speed (DinoPounceRules::Duration).
+	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dino|Attack", meta = (ClampMin = "0.05"))
 	float LungeDuration = 0.45f;
 
 	/**
-	 * Peak height of the pounce above where it took off, reached halfway. 0 is a flat dash along
-	 * the ground. Too high and it sails over a crouching or short target - the bite sphere rises
-	 * with the raptor.
+	 * How far the pounce peaks above the higher of where it took off and where it lands, when
+	 * nothing is in the way. Blocked, it tries higher in dino.Pounce.ArcStep steps up to
+	 * dino.Pounce.MaxArcHeight. Too high and it sails over a crouching or short target - the bite
+	 * sphere rises with the raptor.
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dino|Attack", meta = (ClampMin = "0.0"))
 	float LungeArcHeight = 90.0f;
@@ -154,6 +166,44 @@ private:
 
 	/** Applies a root motion source with the settings every move here shares, replacing any current one. */
 	void ApplyRootMotion(const TSharedPtr<struct FRootMotionSource>& Move);
+
+	/** The capsule centre's distance from the jaws' bite centre: where the body lands short of its target. */
+	float GetJawReach() const;
+
+	/** Along the arc, cm/s: a full-length pounce's distance over its duration. */
+	float GetPounceSpeed() const;
+
+	/** A pounce from here along Direction, aimed TargetAlong ahead (the target's distance along it). */
+	FDinoPounceRequest MakePounceRequest(const FVector& Direction, float TargetAlong) const;
+
+	/**
+	 * Whether it could pounce at Target from here, turned to face them: the check before a windup,
+	 * so it never winds up for a jump it cannot make. A refusal is remembered for a moment
+	 * (DinoPounceRules::ShouldRecheck) and logged when its kind changes.
+	 */
+	bool CanPounceAt(const ADinoCharacter* Target) const;
+
+	/** Keeps a plan for the debug draw. */
+	void RememberPlan(const FDinoPouncePlan& Plan) const;
+
+	mutable TWeakObjectPtr<const ADinoCharacter> CheckedTarget;
+	mutable double CheckedAt = -1.0e9;
+	mutable FVector CheckedTargetAt = FVector::ZeroVector;
+	mutable FVector CheckedFrom = FVector::ZeroVector;
+	mutable bool bCheckedOk = false;
+
+	/** The last refusal's kind, so each change is logged once; empty while it can pounce. */
+	mutable FString LoggedRefusal;
+
+	mutable FDinoPouncePlan LastPlan;
+	mutable double LastPlanAt = -1.0e9;
+
+	/** This pounce's time in the air, from its plan. */
+	float PounceDuration = 0.0f;
+
+	/** Past the end of its arc and still in the air, carrying on. Where the arc ended. */
+	bool bCarrying = false;
+	FVector CarryFrom = FVector::ZeroVector;
 	void StopTimedMove();
 
 	/**

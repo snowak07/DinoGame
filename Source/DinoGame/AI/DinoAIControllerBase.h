@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "AIController.h"
 #include "AI/DinoAITypes.h"
+#include "AI/DinoMoveRules.h"
 #include "DinoCombatTypes.h"
 #include "DinoAIControllerBase.generated.h"
 
@@ -11,6 +12,7 @@ class ADinoCharacter;
 class UAIPerceptionComponent;
 class UDinoAttackComponent;
 class UDinoIdleComponent;
+class UDinoNavRecoveryComponent;
 class UAISenseConfig_Sight;
 class UAISenseConfig_Hearing;
 class UStateTreeAIComponent;
@@ -142,8 +144,36 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Dino|AI")
 	float GetSearchRadiusForDebug() const { return CurrentSearchRadius(); }
 
+	/**
+	 * Whether the creature moves at the speed its awareness calls for (DinoMoveRules::SpeedFactor),
+	 * for the self-check. OutDetail names the speed and the share of its full speed.
+	 */
+	bool CheckMoveSpeed(FString& OutDetail) const;
+
+	/**
+	 * Whether the creature can walk the slopes its navmesh covers (DinoMoveRules::CanWalkItsNavmesh),
+	 * for DinoAICheck and the self-check. True with no navmesh to judge by.
+	 */
+	bool CheckSlopes(FString& OutDetail) const;
+
 	/** The Unaware behaviour - milling about. Driven by the Dino Idle StateTree task. */
 	UDinoIdleComponent* GetIdleComponent() const { return Idle; }
+
+	/** Gets it back onto its navmesh when it ends up off it. */
+	UDinoNavRecoveryComponent* GetNavRecovery() const { return NavRecovery; }
+
+	/**
+	 * True while it is getting back onto its navmesh (or stranded off it). The chase, the search
+	 * step and the idle wander hold still meanwhile: off the navmesh their moves cannot work.
+	 */
+	bool IsRecoveringNavmesh() const;
+
+	/**
+	 * Every move goes through here. While it gets back onto its navmesh, any move but recovery's own
+	 * is refused - something issuing a pathfinding move from off the navmesh fails anyway, and would
+	 * cancel the walk back.
+	 */
+	virtual FPathFollowingRequestResult MoveTo(const FAIMoveRequest& MoveRequest, FNavPathSharedPtr* OutPath = nullptr) override;
 
 	/**
 	 * The navmesh this creature was matched to, by its capsule size - see SupportedAgents in
@@ -426,9 +456,21 @@ protected:
 	 * position, not its last known one, so it is briefly allowed to track through cover. Kept
 	 * short for that reason - it should read as momentum, not as x-ray vision. Set to 0 to
 	 * restore the old behaviour of dropping to Searching immediately.
+	 *
+	 * In distance, it is this many seconds at the player's 600 cm/s: 1.5 s follows them about 9 m
+	 * past the corner they went behind, 3 s about 18 m.
+	 *
+	 * Why it was 3 until December 2026: it went in (September 2026) because a player could out-turn
+	 * the creature and drop it to searching far too easily, above all while it rounded terrain. The
+	 * main cause was found just after: the controller's tick was off, so the sight cone had never
+	 * turned from the direction it spawned in. With that fixed and the eyes tracking the target
+	 * (bTrackTargetWithEyes), 3 s was mostly an advantage over a player who really had broken line
+	 * of sight. If hunts start
+	 * ending on brief cover again (the log's "lost sight of" then "giving up the chase" with the
+	 * player still close and in the open), raise this before widening the sight cone.
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dino|AI|Perception", meta = (ClampMin = "0.0"))
-	float HuntPersistenceAfterLosingSight = 3.0f;
+	float HuntPersistenceAfterLosingSight = 1.5f;
 
 	/**
 	 * While hunting, the creature goes after whichever valid player it can see is closest - and
@@ -524,6 +566,19 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dino|AI|Searching", meta = (ClampMin = "1.0"))
 	float SearchRadiusMaxMultiplier = 4.0f;
 
+	/**
+	 * Speed while searching or going to look at a noise or where a flare came from, as a share of
+	 * its full hunting speed (Max Walk Speed on the creature's Character Movement).
+	 *
+	 * The player's escape dial once line of sight is broken. 0.6 of a 690 cm/s raptor is 414 cm/s:
+	 * slower than a running player (600), faster than a crouched, silent one (300). So running
+	 * gains ground but is heard within 6 m, and sneaking is quiet but has to use the head start. At
+	 * 1 it searches at a full run, as it did until December 2026, and there was no time to slip away.
+	 * Seeing the player again puts it straight back to full speed.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dino|AI|Searching", meta = (ClampMin = "0.05", ClampMax = "1.0"))
+	float SearchSpeedMultiplier = 0.6f;
+
 	/** Radius for the fallback wander when no EQS query is assigned. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dino|AI|Searching", meta = (ClampMin = "100.0"))
 	float FallbackSearchRadius = 1500.0f;
@@ -551,6 +606,13 @@ protected:
 	 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dino|AI")
 	TObjectPtr<UDinoIdleComponent> Idle;
+
+	/**
+	 * Gets it back onto its navmesh after a pounce or a slide leaves it off it. Created here so every
+	 * controller Blueprint has it; select it in the Components panel to tune it per species.
+	 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dino|AI")
+	TObjectPtr<UDinoNavRecoveryComponent> NavRecovery;
 
 	// --- Perception output ------------------------------------------------------------
 	// Exposed as properties rather than only through the getters above, because StateTree
@@ -742,6 +804,31 @@ private:
 
 	/** The last chase situation logged (reachable / out of reach / no path), so it logs on change. */
 	FString LastChaseSituation;
+
+	/** Where the last chase path ended, when it stopped short of the target. For the log. */
+	FVector LastChasePathEnd = FVector::ZeroVector;
+
+	/** Says once, with everything needed to see why, that a hunting creature is not moving. */
+	void ReportStalledChase();
+	DinoMoveRules::FStallWatch ChaseStall;
+
+	// --- Speed --------------------------------------------------------------------------------
+
+	/**
+	 * Sets the creature's speed for its awareness. The only thing that changes a creature's Max Walk
+	 * Speed: two owners saving and restoring it around each other would compound the slowdowns.
+	 */
+	void RefreshMoveSpeed();
+
+	/**
+	 * Logs the values this creature is running with - speeds, tracking, slopes, recovery - once, so
+	 * a log shows what it was tuned to and that an edit in the Blueprint or the level took.
+	 */
+	void LogTuning();
+	bool bTuningLogged = false;
+
+	/** Max Walk Speed as the creature Blueprint sets it, read on possession. Negative before that. */
+	float FullMoveSpeed = -1.0f;
 
 	/** Fires once MemoryDuration elapses without regaining contact. */
 	void ForgetTarget();

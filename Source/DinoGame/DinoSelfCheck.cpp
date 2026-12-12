@@ -4,6 +4,7 @@
 #include "AI/DinoAttackComponent.h"
 #include "AI/DinoCreature.h"
 #include "AI/DinoNavAreas.h"
+#include "AI/DinoNavRecoveryComponent.h"
 #include "Components/AudioComponent.h"
 #include "DinoCharacter.h"
 #include "EngineUtils.h"
@@ -753,6 +754,38 @@ namespace
 	}
 
 	/**
+	 * Host: every living creature can path from where it stands - on its navmesh, or getting back
+	 * onto it for no longer than it should take (UDinoNavRecoveryComponent). Stranded, or still
+	 * trying after 10 s, fails: off the navmesh a creature cannot chase, search or wander.
+	 */
+	void CheckCreaturesOnNavmesh(TArray<FResult>& Out, UWorld& World)
+	{
+		for (TActorIterator<ADinoAIControllerBase> It(&World); It; ++It)
+		{
+			const APawn* Self = It->GetPawn();
+			const UDinoNavRecoveryComponent* Recovery = It->GetNavRecovery();
+			const ADinoCreature* Creature = Cast<ADinoCreature>(Self);
+			if (!Creature || !Recovery || Creature->IsDead() || It->HasStoodDown())
+			{
+				continue;
+			}
+			FString Detail;
+			const bool bOk = Recovery->CheckOnNavmesh(Detail);
+			Add(Out, bOk, FString::Printf(TEXT("Creature on navmesh: %s"), *Self->GetName()),
+				FString::Printf(TEXT("%s, at %s"), *Detail, *Self->GetActorLocation().ToCompactString()));
+
+			// Its awareness decides its speed. A mismatch means something else is changing it too.
+			FString SpeedDetail;
+			const bool bSpeedOk = It->CheckMoveSpeed(SpeedDetail);
+			Add(Out, bSpeedOk, FString::Printf(TEXT("Creature speed: %s"), *Self->GetName()), SpeedDetail);
+
+			FString SlopeDetail;
+			const bool bSlopesOk = It->CheckSlopes(SlopeDetail);
+			Add(Out, bSlopesOk, FString::Printf(TEXT("Creature slopes: %s"), *Self->GetName()), SlopeDetail);
+		}
+	}
+
+	/**
 	 * Host: each raptor nest and who guards it. A raptor guarding a nest it is close enough to see
 	 * is empty should already have given it up (DinoNestRules::ShouldStopGuarding).
 	 */
@@ -840,6 +873,7 @@ TArray<DinoSelfCheck::FResult> DinoSelfCheck::Run(APlayerController* LocalContro
 		CheckServerSends(Results, *World, *GameState, *LocalController);
 		CheckRoundState(Results, *World, *GameState);
 		CheckCreatureTargets(Results, *World);
+		CheckCreaturesOnNavmesh(Results, *World);
 		CheckRestraints(Results, *World);
 		CheckRaptorNests(Results, *World);
 		CheckBushes(Results, *World);

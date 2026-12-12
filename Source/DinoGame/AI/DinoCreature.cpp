@@ -4,6 +4,7 @@
 #include "AI/DinoAttackComponent.h"
 #include "AI/DinoCreatureSoundComponent.h"
 #include "AI/DinoIdleComponent.h"
+#include "AI/DinoNavRecoveryComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "DinoGame.h"
@@ -365,6 +366,13 @@ void ADinoCreature::DrawStateDebug()
 				Label += TEXT("\n") + Idle->DescribeIdle();
 				Idle->DrawDebug(World, DebugDrawLifetime);
 			}
+		}
+
+		// Whatever it is doing otherwise: off its navmesh, this is what is moving it.
+		if (const UDinoNavRecoveryComponent* Recovery = Diag->GetNavRecovery(); Recovery && Recovery->IsRecovering())
+		{
+			Label += TEXT("\n") + Recovery->Describe();
+			Recovery->DrawDebug(World, DebugDrawLifetime);
 		}
 	}
 

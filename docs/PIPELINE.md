@@ -5,7 +5,7 @@ How the team's code, art, builds, and playtests are organized. This lives in the
 
 Fill in every `TODO` before handing this to anyone.
 
-- **Engine version:** 5.8.1 — installed at `H:\Unreal\UE_5.8`. Everyone runs this build.
+- **Engine version:** 5.8.4 (updated from 5.8.1 on 2026-12-12) — installed at `H:\Unreal\UE_5.8`. Everyone runs this build.
 - **Repo:** TODO — `https://github.com/<owner>/<repo>` (private)
 - **Backup remote:** TODO — Gitea on the TrueNAS server
 - **Art share:** TODO — `\\truenas\<share>`
@@ -578,7 +578,7 @@ session, not a later nicety.
 
 ### For teammates — send them this part
 
-1. **Install Unreal Engine 5.8.1** — that exact version. Not the newest one. This matters
+1. **Install Unreal Engine 5.8.4** — that exact version. Not the newest one. This matters
    more than it sounds like it does. *(Only if you're opening the project. Playtesters
    don't need Unreal at all.)*
 2. **Install the itch.io app** and accept the invite. This is how you get the playable

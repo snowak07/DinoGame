@@ -83,6 +83,11 @@ Draws on the host whether or not debug draw is on.
 | `dino.AI.FlaredVictimIgnoreSeconds 10` | How long a raptor shot off its victim leaves that victim alone. Host |
 | `dino.Bush.CheckSeconds 1.5` | How long a searching creature stops at a bush to check it; whoever is still inside at the end is found. Host |
 | `dino.Bush.TouchDistance 15` | Bodies this close (cm, edge to edge) are touching: a creature finds a player in a bush it bumps into. Host |
+| `dino.Pounce.MaxClimb 250` | How far above its take-off (cm) a raptor's pounce can land. Higher than that, it does not wind up. Host |
+| `dino.Pounce.MaxDrop 600` | How far below its take-off (cm) a pounce can land. Host |
+| `dino.Pounce.MinDistance 150` | Shortest pounce (cm): a target closer than this still gets a hop this long. Host |
+| `dino.Pounce.ArcStep 100` | How much higher (cm) each retry of a blocked pounce arc peaks. Host |
+| `dino.Pounce.MaxArcHeight 300` | Highest (cm) a pounce arc may peak above its higher end. Blocked at every height up to this, it does not pounce. Host |
 | `dino.Nest.MaxDragDistance 10000` | How far (cm) a raptor will drag a downed player to reach a nest. With none that close, it pins and bites instead. Host |
 | `dino.Nameplate.Range 2500` | How far (cm) away a teammate's nameplate can be seen, if nothing is in the way. This machine |
 | `dino.Nameplate.FadeDistance 500` | Over how much of that range (cm) a nameplate fades out. This machine |
@@ -146,6 +151,9 @@ except when chasing someone they can see. A creature finds you in a bush, every 
   bush is always checked this way. That pause is your chance to slip out - which makes noise.
 
 Once found, that bush stops hiding you from that creature until you leave it.
+
+**Losing one.** Out of its sight, it still knows where you are for 1.5 s. After that it searches at 60%
+of its hunting speed for 20 s: slower than you running, faster than you crouched.
 
 While hunting, a creature goes after whoever it can see who is closest, and after switching sticks
 with the new target for 2 s. A sound never pulls it off the player it is chasing, and nothing

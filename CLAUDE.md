@@ -1,6 +1,6 @@
 # DinoGame
 
-Multiplayer dinosaur survival horror. **Unreal Engine 5.8.1.** Started from the UE first-person
+Multiplayer dinosaur survival horror. **Unreal Engine 5.8.4.** Started from the UE first-person
 template and converted to C++; multiplayer went in before any gameplay, deliberately, to avoid
 retrofitting replication later.
 
@@ -273,7 +273,7 @@ mostly find players through what they hear and feel. Every one of those routes e
 | Footsteps, landings | `ADinoCharacter::ReportFootsteps` / `Landed` → `UDinoNoiseSubsystem::ReportNoise` | Judged on the host from real movement; crouch-walking is silent |
 | Flare hit | `ADinoFlareProjectile::HandleOverlap` | Forced: waits out the stagger, overrides a hunt |
 
-- **Never use `IOnlineVoice::IsLocalPlayerTalking`: in 5.8.1 it always says no.**
+- **Never use `IOnlineVoice::IsLocalPlayerTalking`: as of 5.8.4 it always says no.**
   `FVoiceEngineImpl` tests the bit `LocalUserNum << 1`, which for player 0 is no bit at all. Use
   `UDinoVoiceSubsystem::IsLocallyTalking`, fed by the voice system's talking-state event (the one
   behind the `Trigger Local 0 TALKING` log line). Relying on it was why real voices never alerted
@@ -302,7 +302,8 @@ mostly find players through what they hear and feel. Every one of those routes e
 - **The chase does the same** (`MakeChaseRequest`: partial path, end allowed off the navmesh,
   whatever the StateTree node says). The engine's defaults require the end to be on the navmesh,
   so a player in such a spot got no path at all and a hunting raptor stood still ten metres away.
-  The log says `chase of X: target out of reach ... (stops N m short, at ...)` on each change.
+  The log says `chase of X: target out of reach ... (stops N m short, at ...). It is at ...` on each
+  change, and `already at the closest reachable point` once it is there.
 - **Investigate needs a valid target.** The search machinery is built around one: who it's looking
   for, and when it gives up. A noise with no player behind it is ignored.
 - **A hunt is never redirected from `HandlePerceptionUpdated`.** That used to take whoever was
@@ -358,6 +359,115 @@ Visibility blocked, Pawn, Camera and Projectile ignored. They must not affect na
   the way and passes those; only an unexplained gap fails.
 - **The engine cannot be trusted with a trace that starts inside the same bush.** Being in the
   same bush is decided explicitly instead.
+
+### Raptor pounce
+
+The pounce aims: along the raptor's facing at the end of the windup, as far as its target (the
+target's distance projected onto that facing, the body landing short by the jaws' reach), onto
+whatever ground is there, up to `dino.Pounce.MaxClimb` above or `MaxDrop` below. The rules are
+`DinoPounceRules` (unit tested); the sweeps and the flight are `DinoPounce` (`AI/`).
+
+- **The facing is still the dodge.** The target sets only the distance, never the direction, so
+  sidestepping during the windup still works and the turn rate is still the difficulty dial.
+- **Checked before it is made** (`DinoPounce::Plan`): a capsule sweep down for ground with room to
+  land, then the capsule swept along the arc in ~0.5 m pieces, at `LungeArcHeight` and then higher in
+  `ArcStep`s; the lowest clear arc wins. Players and creatures are ignored (they will have moved) and
+  bushes do not count (their profile ignores pawns). Contact with the ground near either end is
+  take-off or landing, not an obstacle. Before the windup (`CanPounceAt`, a refusal remembered for
+  half a second) and again when it ends: a plan that fails then is a **balk**, the windup with no jump.
+- **Landing needs ground, not navmesh.** Getting back onto the navmesh afterwards is recovery's job
+  (below). The plan logs the landing's slope, and says when it is too steep to stand on.
+- **The flight is our own root motion source**, `FDinoRootMotionSource_Arc`, not the engine's.
+  `FRootMotionSource_JumpForce` always lands at the height it left, and `MoveToForce` only bends its
+  path with a curve *asset*: root motion sources replicate to every machine and are simulated there
+  (`ACharacter::RepRootMotion`), and a curve built at runtime would not reach clients. Ours is three
+  plain values. It moves by the change along the path each frame, as the engine's jump does, so
+  something in the way blocks it instead of it dragging itself back onto the path.
+- **Momentum:** still in the air when the arc ends, it keeps the arc's last velocity and carries on
+  falling, still able to bite, until it lands (logged with the distance carried). On the ground it
+  stops dead as before. Only the pounce keeps momentum; the pin settle and other moves still stop.
+- `LungeDuration` is now the time for a *full-length* pounce, i.e. the speed; other arcs take their
+  length at that speed (0.2-1.5 s).
+- Each decision is logged with its cost, e.g. `pounces at X: 4.8 m ahead, up 1.3 m, ... (34 sweeps,
+  0.11 ms)`, `holds back from pouncing at X: ...` (once per change of reason), `balks at pouncing`.
+  The AI debug draw shows the last plan's arcs, green where clear, red from where blocked.
+
+### Creature speeds
+
+A creature's **Max Walk Speed** (Character Movement, in its Blueprint) is its full hunting speed, and
+every other speed is a share of it (`DinoMoveRules::SpeedFactor`, unit tested). The player moves at
+600 cm/s, 420 carrying the part, 300 crouched, with no sprint.
+
+| | Where | Value | What it does |
+|---|---|---|---|
+| Hunting, attacking, dragging | Creature Blueprint, `Max Walk Speed` | Engine default 600; 690 intended for the raptor, 550 for the T-Rex | At the player's own speed nobody gains: no escape, and no catch after a missed pounce |
+| Searching, noises, flares | Controller, `SearchSpeedMultiplier` | 0.6 | Slower than a running player, faster than a crouched one: time to slip away |
+| Unaware | Controller's Idle component, `WalkSpeedMultiplier` | 0.35 | A stroll |
+| Tracking after losing sight | Controller, `HuntPersistenceAfterLosingSight` | 1.5 s | Follows the player's *real* position this long, ~9 m past the corner they went behind |
+| Giving up the search | Controller, `MemoryDuration` | 20 s | Length of the search |
+| Steepest slope it walks | Creature Blueprint, `Walkable Floor Angle` | Engine default 44.77 | Must be at least the navmesh's, ideally ~3 degrees more |
+| Steepest slope it is sent up | Its `RecastNavMesh-...` actor in each level, `Agent Max Slope`, then Build Paths | 44 (`DefaultEngine.ini`, for new navmeshes) | Per species and per level |
+| Getting unstuck | Controller's NavRecovery component, `SearchRadius` | 1500 cm | How far it looks for navmesh to get back to |
+
+- **Only `ADinoAIControllerBase::RefreshMoveSpeed` sets a creature's Max Walk Speed**, from its
+  awareness, starting from the value read on possession. The idle wander used to save and restore it
+  itself; two owners doing that would compound the slowdowns. The self-check `Creature speed` fails
+  when the speed is not what the awareness calls for. Host only, as all AI; clients see the movement.
+- **Cornering is Ground Friction and Max Acceleration, not the turn rate.** Path following turns the
+  velocity through `ApplyRequestedMove`, which uses those two; `TurnRateDegreesPerSecond` only turns
+  the body (and aims the pounce). Wider cornering also carries a creature off the edge of its navmesh.
+- The tracking was 3 s because players could out-turn creatures; the real cause was a sight cone
+  frozen in its spawn direction (the controller's tick was off). The property's comment has the story.
+- **The two slopes must agree** (`DinoMoveRules::CanWalkItsNavmesh`): with only the navmesh's raised,
+  a creature gets paths it cannot walk and stands against the hill. The self-check `Creature slopes`
+  and `DinoAICheck` fail on it.
+- Logged: every value above once per creature as a round begins (`BP_Raptor_C_0 tuning: ...`), and
+  `moves at 414 cm/s while Searching (60% of its full 690)` on each change.
+
+### Getting back onto the navmesh
+
+Off its navmesh, pathfinding cannot start: every chase, search leg and wander fails before it
+moves. A raptor that pounced onto a slope too steep for the navmesh stood there hunting (`NO PATH,
+not even partial`), and only another pounce ever moved it. `UDinoNavRecoveryComponent` ("NavRecovery"
+on every controller) gets it back; the rules are `DinoNavRecoveryRules` (unit tested).
+
+- **"Off" is the test pathfinding starts with**: the feet projected onto the creature's own navmesh
+  within its default query extent. Checked every combat tick; it acts after `GraceSeconds` on the
+  ground, never in the air or during an attack (the attack moves it; it is checked when that ends).
+- **Ways back, cheapest first, not nearest.** Navmesh points around it (the nearest, plus 12
+  directions at several distances out to `SearchRadius`, looking further up and down the further out it
+  looks). Each is a **walk** if the ground along the straight line allows and ends at the point
+  (`SampleGround`: a downward trace every 50 cm plus a knee-height trace between them, read
+  by `WhyNotWalkable` against the movement component's step height and walkable slope: any climb
+  too steep blocks, any descent is fine short of a `dino.Pounce.MaxDrop` cliff), else a **leap** if
+  the creature can leap and it is in reach, else nothing. Cost is distance, climbing counted
+  `UphillWeight` times over, plus `LeapPenalty` for a leap: a point up the slope loses to a
+  slightly further one it can walk down to. Only points that could still be the cheapest have their
+  ground traced (`TakeCheapest`), so a wide search costs little unless nothing can be reached.
+- **A walk is a straight move without pathfinding** (`MoveToLocation(..., bUsePathfinding false)`);
+  character movement is not tied to the navmesh. Done the moment it is back on, wherever along the
+  way. No closer for `WalkPatienceSeconds`, or over its allowance, and the next way is tried.
+- **A leap is the pounce's planner and arc** (`DinoPounce::Plan` / `Launch`), aimed at the point.
+  Whether a creature can leap, and how far and fast, is its attack component's answer
+  (`GetLeapAbility`; the raptor's lunge says yes, the T-Rex walks only). Landing still off, it looks
+  again from there.
+- **Everything else holds meanwhile.** `ADinoAIControllerBase::MoveTo` refuses every move but
+  recovery's own; the chase, the search step (held without counting as an instant leg) and the idle
+  wander wait. Attacks are still allowed, except mid-leap: a raptor in reach pounces from where it
+  stands.
+- **Stranded** (`MaxAttempts` ways tried, or none found) is an **Error, once per stranding**, so the
+  log checker fails the session; it looks again every `RetrySeconds`. No teleport: held for the
+  director discussion. The host self-check `Creature on navmesh` fails a stranded creature, or one
+  still getting back after 10 s.
+- Logged: `is off its navmesh while Hunting, at ..., on ground sloping N deg`, `found N navmesh points
+  within 15 m`, `walks back` / `leaps back` with `checked K of N points, T traces, X ms`, `is back on
+  its navmesh ... after N s`. The AI debug label says what it is doing; the draw shows each point
+  (green walk, yellow leap, red unreachable, grey not needed) and the one being tried in cyan.
+- **Not covered yet: on the navmesh by that test, but on a scrap of it** that does not connect to the
+  rest, or with a path it cannot physically walk. Recovery never starts. A raptor stood 37 s after
+  landing on a 40 degree slope, which looks like one of these. The chase now logs `has not moved for
+  3 s while hunting`, with where it stands, how far the navmesh it is using is, the slope, and where
+  its path ends.
 
 ### Raptor nests
 
@@ -555,7 +665,7 @@ Windows device changes and reopens the right mic through the engine's own captur
 (`IVoiceCapture::ChangeDevice`). It can only open a mic that existed at startup, because the
 engine reads the device list once; a later one gets a "restart to use it" notice. Using any mic
 without a restart is the Notion backlog item "Mic capture on AudioCaptureCore". Reaching the
-capture needs the engine's protected members (see `GetEngineMicCapture`), written against 5.8.1:
+capture needs the engine's protected members (see `GetEngineMicCapture`), written against 5.8.1 and unchanged in 5.8.4:
 check it on an engine upgrade.
 
 **Mic sensitivity sets `voice.SilenceDetectionThreshold` at code priority.** Both it and

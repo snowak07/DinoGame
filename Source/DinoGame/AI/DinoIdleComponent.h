@@ -41,8 +41,11 @@ public:
 	/** Called every StateTree tick while idle. */
 	void TickIdle(float DeltaTime);
 
-	/** Stops moving and puts its walking speed back. Safe to call when not idle. */
+	/** Stops moving. Safe to call when not idle. Its speed follows its awareness, not this (DinoMoveRules). */
 	void EndIdle();
+
+	/** See WalkSpeedMultiplier. */
+	float GetWalkSpeedMultiplier() const { return WalkSpeedMultiplier; }
 
 	bool IsIdling() const { return Phase != EPhase::Inactive; }
 
@@ -80,8 +83,10 @@ protected:
 	bool bStayNearHome = true;
 
 	/**
-	 * Fraction of its normal walking speed while idle. Restored the moment it stops idling, so
-	 * the switch to a chase is itself a tell.
+	 * Speed while Unaware, as a share of its full hunting speed (Max Walk Speed on the creature's
+	 * Character Movement). 0.35 of a 690 cm/s raptor is about 240 cm/s, a stroll. Applied by
+	 * ADinoAIControllerBase::RefreshMoveSpeed and dropped the moment it notices anything, so the
+	 * change of pace is itself a tell.
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dino|AI|Idle", meta = (ClampMin = "0.05", ClampMax = "1.0"))
 	float WalkSpeedMultiplier = 0.35f;
@@ -139,8 +144,6 @@ private:
 	 */
 	bool PickDestination(FVector& OutDestination) const;
 
-	void SetIdleSpeed(bool bIdle);
-
 	EPhase Phase = EPhase::Inactive;
 
 	bool bHasHome = false;
@@ -160,7 +163,4 @@ private:
 
 	/** Walks that could not start in a row. Past a few, wander around where it stands instead of home. */
 	int32 FailedWalks = 0;
-
-	/** The speed it had before idling slowed it, put back by EndIdle. Negative while not slowed. */
-	float SavedMaxWalkSpeed = -1.0f;
 };
